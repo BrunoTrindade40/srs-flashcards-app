@@ -46,6 +46,7 @@ describe('StudyService — Fila Diária (RF04 / RN01)', () => {
           dailyNewCardLimit: 20,
           maxDailyReviews: 100,
           timezone: 'America/Sao_Paulo',
+          dailyRolloverTime: '04:00',
         }),
       },
       reviewLog: {
@@ -188,5 +189,21 @@ describe('StudyService — Fila Diária (RF04 / RN01)', () => {
     expect(queue).toEqual([]);
     expect(mockPrisma.cardFSRSData.findMany).not.toHaveBeenCalled();
     expect(mockPrisma.flashcard.findMany).not.toHaveBeenCalled();
+  });
+
+  it('deve repassar o fuso horário e o dailyRolloverTime personalizados do usuário ao RolloverService (RN06)', async () => {
+    mockPrisma.user.findUnique.mockResolvedValueOnce({
+      dailyNewCardLimit: 10,
+      maxDailyReviews: 50,
+      timezone: 'Europe/Lisbon',
+      dailyRolloverTime: '03:30',
+    });
+
+    await service.dueFlashcards(userId, deckId);
+
+    expect(mockRollover.getStudyDayBounds).toHaveBeenCalledWith(
+      'Europe/Lisbon',
+      '03:30',
+    );
   });
 });

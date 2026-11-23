@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   useMutation,
+  useQuery,
   useSuspenseQuery,
   useApolloClient,
 } from "@apollo/client/react";
 import { useNavigate } from "react-router-dom";
 import type { ApolloCache, Reference } from "@apollo/client/core";
 import { GET_DUE_FLASHCARDS, SUBMIT_REVIEW } from "../lib/graphql/study";
+import { GET_ME } from "../lib/graphql/settings";
 import { type CardState } from "../gql/graphql";
 import {
   getLocalStudyDayEndMs,
@@ -61,12 +63,24 @@ export const useStudyEngine = (deckId: string | null) => {
     fetchPolicy: "cache-and-network",
   });
 
-  const rawDueFlashcards = data?.dueFlashcards ?? null;
+  // RN06: Lê o `dailyRolloverTime` do usuário em `cache-first` (Zero-Overfetching quando já está no cache do Dashboard),
+  // alinhando o filtro temporal defensivo do cliente ao horário de virada configurado pelo estudante.
+  const { data: meData } = useQuery(GET_ME, {
+    fetchPolicy: "cache-first",
+  });
 
-  // Lazy Init (Base Canônica §3): calcula o fim do dia lógico local (RN06: 03:59:59.999)
-  // uma única vez na montagem, evitando esconder cartões de hoje agendados para mais tarde
-  // e mantendo o filtro defensivo secundário contra datas futuras ou cache antigo (Base Canônica §1).
-  const [studyDayEndMs] = useState<number>(() => getLocalStudyDayEndMs());
+  const rawDueFlashcards = data?.dueFlashcards ?? null;
+  // Extração primitiva estável para o array de dependências (Base Canônica §10, §14)
+  const userRolloverTime = meData?.me?.dailyRolloverTime ?? null;
+
+  // Lazy Init (Base Canônica §3): captura o instante de abertura da sessão uma única vez
+  const [sessionOpenedAtMs] = useState<number>(() => Date.now());
+
+  // Calcula o fim do dia lógico local usando o `dailyRolloverTime` do perfil (fallback seguro em "04:00")
+  const studyDayEndMs = useMemo(
+    () => getLocalStudyDayEndMs(new Date(sessionOpenedAtMs), userRolloverTime),
+    [sessionOpenedAtMs, userRolloverTime],
+  );
 
   const queue = useMemo(() => {
     const cards = rawDueFlashcards ?? [];

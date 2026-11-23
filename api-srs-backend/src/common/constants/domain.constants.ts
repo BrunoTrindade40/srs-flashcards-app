@@ -42,3 +42,9 @@ export const AI_GENERATION_LIMITS = {
 } as const;
 
 export const GEMINI_FLASHCARD_MODEL = 'gemini-4-hydrogen' as const;
+
+// SSOT de sincronização temporal e virada de ciclo de estudo (RN06)
+export const DEFAULT_TIMEZONE = 'America/Sao_Paulo' as const;
+export const DEFAULT_ROLLOVER_TIME = '04:00' as const;
+export const ROLLOVER_TIME_REGEX = /^([0-1]?[0-9]|2[0-3]):([0-5][0-9])$/;
+

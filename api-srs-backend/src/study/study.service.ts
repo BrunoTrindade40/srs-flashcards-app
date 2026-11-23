@@ -12,7 +12,11 @@ import {
   RecordLogItem,
 } from 'ts-fsrs';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ANONYMIZED_PAYLOAD } from '../common/constants/domain.constants';
+import {
+  ANONYMIZED_PAYLOAD,
+  DEFAULT_ROLLOVER_TIME,
+  DEFAULT_TIMEZONE,
+} from '../common/constants/domain.constants';
 import { RolloverService } from '../common/services/rollover.service';
 import { toCardState, toFsrsState } from './models/card-state.mapper';
 
@@ -113,15 +117,18 @@ export class StudyService {
         dailyNewCardLimit: true,
         maxDailyReviews: true,
         timezone: true,
+        // RN06: Selecionamos o horário de virada salvo pelo aluno para respeitar sua rotina de sono
+        dailyRolloverTime: true,
       },
     });
 
     const baseNewCardLimit = user?.dailyNewCardLimit ?? 20;
     const maxDailyReviews = user?.maxDailyReviews ?? 100;
-    const defaultTz = user?.timezone ?? 'America/Sao_Paulo';
+    const defaultTz = user?.timezone ?? DEFAULT_TIMEZONE;
+    const userRolloverTime = user?.dailyRolloverTime ?? DEFAULT_ROLLOVER_TIME;
 
     const { start: todayStart, end: rolloverThreshold } =
-      this.rolloverService.getStudyDayBounds(defaultTz);
+      this.rolloverService.getStudyDayBounds(defaultTz, userRolloverTime);
 
     // Consultamos em paralelo (Promise.all) os contadores de atividade do dia lógico atual
     // para evitar consultas sequenciais desnecessárias no PostgreSQL.
@@ -205,10 +212,11 @@ export class StudyService {
       }),
       this.prisma.user.findUnique({
         where: { id: userId },
-        // 🟡 ALERTA CORRIGIDO: Inclusão de maxDailyReviews na projeção
+        // 🟡 ALERTA CORRIGIDO: Inclusão de maxDailyReviews e dailyRolloverTime na projeção (RN06 / RN08)
         select: {
           fsrsWeights: true,
           timezone: true,
+          dailyRolloverTime: true,
           currentStreak: true,
           longestStreak: true,
           maxDailyReviews: true,
@@ -216,9 +224,13 @@ export class StudyService {
       }),
     ]);
 
-    const userTz = userRecord?.timezone ?? 'America/Sao_Paulo';
-    const { start: todayStart } =
-      this.rolloverService.getStudyDayBounds(userTz);
+    const userTz = userRecord?.timezone ?? DEFAULT_TIMEZONE;
+    const userRolloverTime =
+      userRecord?.dailyRolloverTime ?? DEFAULT_ROLLOVER_TIME;
+    const { start: todayStart } = this.rolloverService.getStudyDayBounds(
+      userTz,
+      userRolloverTime,
+    );
 
     // 2. 🔵 SUGESTÃO APLICADA: Delegação de I/O em paralelo para otimização de latência
     const [streakData, todayReviewCount] = await Promise.all([
@@ -270,12 +282,15 @@ export class StudyService {
   ): Promise<PrismaFlashcard[]> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { timezone: true },
+      select: { timezone: true, dailyRolloverTime: true },
     });
 
-    const chaosTz = user?.timezone ?? 'America/Sao_Paulo';
-    const { end: rolloverThreshold } =
-      this.rolloverService.getStudyDayBounds(chaosTz);
+    const chaosTz = user?.timezone ?? DEFAULT_TIMEZONE;
+    const chaosRolloverTime = user?.dailyRolloverTime ?? DEFAULT_ROLLOVER_TIME;
+    const { end: rolloverThreshold } = this.rolloverService.getStudyDayBounds(
+      chaosTz,
+      chaosRolloverTime,
+    );
 
     const dueFsrsRecords = await this.prisma.cardFSRSData.findMany({
       where: {

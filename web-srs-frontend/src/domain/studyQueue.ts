@@ -1,7 +1,13 @@
 import type { CardState } from "../gql/graphql";
+import { ROLLOVER_TIME_REGEX } from "./validators";
 
-// Hora padrão do rollover diário conforme RN06 (04:00 AM no fuso local do navegador).
-const DEFAULT_ROLLOVER_HOUR = 4;
+// Horário padrão do rollover diário conforme RN06 (04:00 AM no fuso local do navegador).
+const DEFAULT_ROLLOVER_TIME = "04:00";
+
+export interface ParsedRolloverTime {
+  hour: number;
+  minute: number;
+}
 
 export interface StudyQueueCardTemporalSnapshot {
   due?: string | null;
@@ -9,31 +15,55 @@ export interface StudyQueueCardTemporalSnapshot {
 }
 
 /**
+ * Converte a string `HH:mm` (ex.: "04:00", "03:30") em horas e minutos numéricos,
+ * espelhando exatamente o comportamento defensivo do `RolloverService` no Backend (RN06).
+ */
+export const parseRolloverTime = (
+  dailyRolloverTime?: string | null,
+): ParsedRolloverTime => {
+  const safeRaw = (dailyRolloverTime ?? "").trim();
+  const match = ROLLOVER_TIME_REGEX.exec(safeRaw);
+
+  if (!match) {
+    return { hour: 4, minute: 0 };
+  }
+
+  return {
+    hour: Number.parseInt(match[1], 10),
+    minute: Number.parseInt(match[2], 10),
+  };
+};
+
+/**
  * Calcula o timestamp (em ms) do encerramento do "dia lógico de estudo" local (RN06).
  *
  * Explicação didática:
- * - O backend (SSOT) envia todos os cartões vencidos até o fim do ciclo diário (03:59:59.999 do próximo rollover).
- * - Se compararmos `card.due <= Date.now()`, cartões agendados para hoje mais tarde (ex.: às 22h quando agora são 14h)
- *   seriam escondidos erroneamente pelo frontend.
- * - Usando o limite do rollover local como filtro defensivo secundário (Base Canônica §1):
- *   1) Se agora é 14:00 do dia 23, o ciclo termina amanhã (dia 24) às 03:59:59.999.
- *   2) Se agora é 02:30 do dia 24 (madrugada antes das 04:00), ainda estamos no ciclo do dia 23,
- *      que termina hoje (dia 24) às 03:59:59.999.
+ * - O backend (SSOT) envia todos os cartões vencidos até o fim do ciclo diário
+ *   (1 milissegundo antes do próximo `dailyRolloverTime` configurado pelo aluno).
+ * - Convertemos a hora atual e o horário de virada em "minutos desde a meia-noite"
+ *   para lidar com horários que incluam minutos (ex.: "03:30").
+ * - Exemplos (com `dailyRolloverTime = "03:30"`):
+ *   1) Agora é 14:00 do dia 23 -> o ciclo termina amanhã (dia 24) às 03:29:59.999.
+ *   2) Agora é 03:29 do dia 24 -> ainda estamos no ciclo do dia 23 (termina hoje às 03:29:59.999).
+ *   3) Agora é 03:30 do dia 24 -> novo ciclo iniciado (termina dia 25 às 03:29:59.999).
  */
 export const getLocalStudyDayEndMs = (
   referenceDate: Date = new Date(),
-  rolloverHour: number = DEFAULT_ROLLOVER_HOUR,
+  dailyRolloverTime: string | null = DEFAULT_ROLLOVER_TIME,
 ): number => {
+  const { hour, minute } = parseRolloverTime(dailyRolloverTime);
   const end = new Date(referenceDate.getTime());
 
-  // Se o horário atual já passou (ou é igual) à hora de virada (ex.: >= 04:00),
-  // o próximo rollover acontece no dia seguinte; caso contrário, acontece ainda hoje às 04:00.
-  if (end.getHours() >= rolloverHour) {
+  const currentTotalMinutes = end.getHours() * 60 + end.getMinutes();
+  const rolloverTotalMinutes = hour * 60 + minute;
+
+  // Se o minuto atual já atingiu ou passou a hora de virada, o próximo rollover é no dia seguinte.
+  if (currentTotalMinutes >= rolloverTotalMinutes) {
     end.setDate(end.getDate() + 1);
   }
 
-  end.setHours(rolloverHour, 0, 0, 0);
-  // Subtrai 1ms para obter exatamente 03:59:59.999, espelhando o RolloverService do backend.
+  end.setHours(hour, minute, 0, 0);
+  // Subtrai 1ms para obter exatamente o último milissegundo antes da virada (ex.: 03:29:59.999).
   return end.getTime() - 1;
 };
 

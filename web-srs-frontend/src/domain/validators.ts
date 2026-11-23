@@ -39,21 +39,32 @@ export const validateCredentialsInput = (email: string, password: string): strin
   return null;
 };
 
+// SSOT: Formato HH:mm compartilhado com UpdateUserSettingsInput no Backend (RN06)
+export const ROLLOVER_TIME_REGEX = /^([0-1]?[0-9]|2[0-3]):([0-5][0-9])$/;
+
 // SSOT: Regras de contenção matemática para metas cognitivas e limites de estudo
 export const validateSettingsInput = (
   dailyNewCardLimit: number,
   maxDailyReviews: number,
   dailyRolloverTime: string,
-  timezone: string
+  timezone: string,
 ): string | null => {
-  if (isNaN(dailyNewCardLimit) || dailyNewCardLimit < 0 || dailyNewCardLimit > 500) {
+  if (
+    isNaN(dailyNewCardLimit) ||
+    dailyNewCardLimit < 0 ||
+    dailyNewCardLimit > 500
+  ) {
     return "O limite de novos cartões deve estar entre 0 e 500.";
   }
   if (isNaN(maxDailyReviews) || maxDailyReviews < 10 || maxDailyReviews > 2000) {
     return "O limite máximo de revisões deve estar entre 10 e 2000.";
   }
-  if (!dailyRolloverTime.trim()) {
+  const safeRollover = dailyRolloverTime.trim();
+  if (!safeRollover) {
     return "O horário de virada diária é obrigatório.";
+  }
+  if (!ROLLOVER_TIME_REGEX.test(safeRollover)) {
+    return "O horário de virada deve seguir o formato HH:mm (ex: 04:00).";
   }
   if (!timezone.trim()) {
     return "O fuso horário é obrigatório.";
