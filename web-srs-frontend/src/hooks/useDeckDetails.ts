@@ -18,6 +18,8 @@ export interface EditingCardState {
   frontContent: string;
   backContent: string;
   sourceContext: string | null;
+  aiModelSource: string | null;
+  isEditedAfterAi: boolean;
 }
 
 const CARDS_PER_PAGE = 20;
@@ -45,6 +47,8 @@ export function useDeckDetails(deckId: string | null) {
       frontContent: card.frontContent,
       backContent: card.backContent,
       sourceContext: card.sourceContext ?? null,
+      aiModelSource: card.aiModelSource ?? null,
+      isEditedAfterAi: card.isEditedAfterAi,
     }));
   }, [allFlashcards, visibleCount]);
 
@@ -117,9 +121,13 @@ export function useDeckDetails(deckId: string | null) {
       backContent: string,
       sourceContext: string | null,
       resetProgress: boolean,
+      aiModelSource: string | null,
+      isEditedAfterAi: boolean,
     ): void => {
       // Retorno alterado para void (Fire and Forget)
       // Removida a Promise e o async
+      const nextEditedAfterAi = aiModelSource !== null ? true : isEditedAfterAi;
+
       updateFlashcard({
         variables: {
           data: {
@@ -141,6 +149,8 @@ export function useDeckDetails(deckId: string | null) {
             sourceContext: sourceContext ?? null,
             imageUrl: null, // MVP Fase 1: Injeção segura de nulidade para mídias
             audioUrl: null, // MVP Fase 1
+            aiModelSource,
+            isEditedAfterAi: nextEditedAfterAi,
           },
         },
       }).catch((err: unknown) => {

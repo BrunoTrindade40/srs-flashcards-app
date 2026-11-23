@@ -9,9 +9,27 @@ export const CREATE_FLASHCARD = graphql(`
       sourceContext
       imageUrl
       audioUrl
+      aiModelSource
+      isEditedAfterAi
     }
   }
 `);
+
+// [STAND BY - FASE 3 / RF13]: Persistência em lote da curadoria visual de IA
+// export const CREATE_FLASHCARDS_BATCH = graphql(`
+//   mutation CreateFlashcardsBatch($data: CreateFlashcardsBatchInput!) {
+//     createFlashcardsBatch(data: $data) {
+//       id
+//       frontContent
+//       backContent
+//       sourceContext
+//       imageUrl
+//       audioUrl
+//       aiModelSource
+//       isEditedAfterAi
+//     }
+//   }
+// `);
 
 export const UPDATE_FLASHCARD = graphql(`
   mutation UpdateFlashcard($data: UpdateFlashcardInput!) {
@@ -22,6 +40,8 @@ export const UPDATE_FLASHCARD = graphql(`
       sourceContext
       imageUrl
       audioUrl
+      aiModelSource
+      isEditedAfterAi
     }
   }
 `);

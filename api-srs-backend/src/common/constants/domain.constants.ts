@@ -22,3 +22,23 @@ export const ENROLLMENT_STATUS = {
   PAUSED: 'PAUSED',
   DROPPED: 'DROPPED',
 } as const;
+
+// SSOT de validação de domínio compartilhada com o frontend (validators.ts)
+export const FLASHCARD_LIMITS = {
+  FRONT_MIN: 2,
+  FRONT_MAX: 2000,
+  BACK_MIN: 2,
+  BACK_MAX: 3000,
+  SOURCE_CONTEXT_MAX: 255,
+} as const;
+
+// SSOT de geração automatizada de flashcards via Gemini API (RF13 / UC16)
+export const AI_GENERATION_LIMITS = {
+  SOURCE_TEXT_MIN: 20,
+  SOURCE_TEXT_MAX: 15000,
+  MIN_CARDS: 1,
+  MAX_CARDS: 15,
+  DEFAULT_CARDS: 5,
+} as const;
+
+export const GEMINI_FLASHCARD_MODEL = 'gemini-4-hydrogen' as const;

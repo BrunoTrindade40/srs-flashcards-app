@@ -91,7 +91,15 @@ export class StudyService {
   ) {}
 
   /**
-   * RF04: Construção rigorosa da Fila de Estudos diária (Fase 1 - MVP).
+   * RF04 + RN01: Construção rigorosa da Fila de Estudos diária (Fase 1 - MVP).
+   *
+   * Explicação didática da ordem de prioridade (RN01 — Daily Capping):
+   * 1) Descobrimos o intervalo lógico do "dia de estudo" (RN06: das 04:00 de hoje até 03:59:59 de amanhã).
+   * 2) Contamos quantos cartões distintos o aluno já revisou hoje para saber quanto ainda cabe no teto diário (`maxDailyReviews`).
+   * 3) Buscamos primeiro os cartões com revisão pendente (`due <= rolloverThreshold`), ordenados do mais atrasado para o mais recente (`due: asc`),
+   *    incluindo obrigatoriamente o estado `REVIEW` (cartões já graduados no FSRS-6) e limitando ao teto restante (`take`).
+   * 4) Apenas se ainda sobrar espaço no teto diário e na cota de cartões novos (`dailyNewCardLimit`), buscamos cartões nunca estudados (`NEW`).
+   * 5) Por fim, embaralhamos a seleção final (Interleaving) para evitar memorização pela ordem fixa dos cartões.
    */
   async dueFlashcards(
     userId: string,
@@ -115,21 +123,58 @@ export class StudyService {
     const { start: todayStart, end: rolloverThreshold } =
       this.rolloverService.getStudyDayBounds(defaultTz);
 
-    const overdueCards = await this.fetchOverdueCards(
+    // Consultamos em paralelo (Promise.all) os contadores de atividade do dia lógico atual
+    // para evitar consultas sequenciais desnecessárias no PostgreSQL.
+    const [distinctCardsReviewedToday, newCardsIntroducedToday] =
+      await Promise.all([
+        this.prisma.reviewLog.groupBy({
+          by: ['flashcardId'],
+          where: { userId, createdAt: { gte: todayStart } },
+        }),
+        this.prisma.reviewLog.groupBy({
+          by: ['flashcardId'],
+          where: { userId, createdAt: { gte: todayStart }, stabilityBefore: 0 },
+        }),
+      ]);
+
+    // RN01: Quanto ainda falta para atingir o teto saudável de revisões hoje.
+    // Nunca deixamos esse número ficar negativo com Math.max(0, ...).
+    const remainingTotalQuota = Math.max(
+      0,
+      maxDailyReviews - distinctCardsReviewedToday.length,
+    );
+
+    if (remainingTotalQuota === 0) {
+      return [];
+    }
+
+    // 1º e 2º na prioridade (RN01): Atrasados primeiro, depois Agendados para Hoje.
+    const dueReviewCards = await this.fetchDueReviewCards(
       userId,
       deckId,
       rolloverThreshold,
-    );
-    const newCards = await this.fetchNewCards(
-      userId,
-      deckId,
-      todayStart,
-      maxDailyReviews,
-      baseNewCardLimit,
-      overdueCards.length,
+      remainingTotalQuota,
     );
 
-    return shuffleArray([...overdueCards, ...newCards]);
+    // 3º na prioridade (RN01): Cartões Novos só entram no espaço que sobrou após as revisões pendentes.
+    const remainingQuotaAfterReviews = Math.max(
+      0,
+      remainingTotalQuota - dueReviewCards.length,
+    );
+    const remainingNewQuota = Math.max(
+      0,
+      baseNewCardLimit - newCardsIntroducedToday.length,
+    );
+    const allowedNewCards = Math.min(
+      remainingQuotaAfterReviews,
+      remainingNewQuota,
+    );
+
+    const newCards = await this.fetchNewCards(userId, deckId, allowedNewCards);
+
+    // Interleaving (RN01): a prioridade atua na SELEÇÃO; na EXIBIÇÃO embaralhamos
+    // para evitar que o cérebro decore a sequência em vez do conceito.
+    return shuffleArray([...dueReviewCards, ...newCards]);
   }
 
   /**
@@ -286,17 +331,38 @@ export class StudyService {
       );
   }
 
-  private async fetchOverdueCards(
+  /**
+   * Seleciona cartões já registrados em `CardFSRSData` cujo vencimento (`due`)
+   * está dentro do ciclo de estudo atual (`due <= threshold`).
+   *
+   * Explicação didática:
+   * - Incluímos os 4 estados ativos do motor FSRS-6:
+   *   `NEW` (ex.: cartões resetados via RN02), `LEARNING`, `REVIEW` (graduados) e `RELEARNING`.
+   * - Excluímos `CardState.SUSPENDED` para honrar o Leech Protection (RN07).
+   * - `orderBy: { due: 'asc' }` garante que cartões atrasados (datas mais antigas)
+   *   venham antes dos cartões agendados para hoje, e `take: limit` aplica o teto diário (RN01)
+   *   diretamente no PostgreSQL (evitando sobrecarga de memória no NestJS — RNF04).
+   * - `select: { flashcard: true }` evita overfetching (Base Canônica §5).
+   */
+  private async fetchDueReviewCards(
     userId: string,
     deckId: string,
     threshold: Date,
-  ) {
-    const overdueFsrsRecords = await this.prisma.cardFSRSData.findMany({
+    limit: number,
+  ): Promise<PrismaFlashcard[]> {
+    if (limit <= 0) return [];
+
+    const dueFsrsRecords = await this.prisma.cardFSRSData.findMany({
       where: {
         userId,
         due: { lte: threshold },
         state: {
-          in: [CardState.NEW, CardState.LEARNING, CardState.RELEARNING],
+          in: [
+            CardState.NEW,
+            CardState.LEARNING,
+            CardState.REVIEW,
+            CardState.RELEARNING,
+          ],
         },
         flashcard: {
           deckId,
@@ -305,37 +371,22 @@ export class StudyService {
         },
       },
       orderBy: { due: 'asc' },
-      include: { flashcard: true },
+      take: limit,
+      select: { flashcard: true },
     });
-    return overdueFsrsRecords.map((record) => record.flashcard);
+
+    return dueFsrsRecords.map((record) => record.flashcard);
   }
 
+  /**
+   * Seleciona cartões inéditos (que ainda não possuem registro em `CardFSRSData` para este usuário),
+   * respeitando o saldo de cota já calculado em `dueFlashcards` (RN01).
+   */
   private async fetchNewCards(
     userId: string,
     deckId: string,
-    todayStart: Date,
-    maxDaily: number,
-    baseLimit: number,
-    overdueCount: number,
-  ) {
-    const distinctCardsReviewedToday = await this.prisma.reviewLog.groupBy({
-      by: ['flashcardId'],
-      where: { userId, createdAt: { gte: todayStart } },
-    });
-
-    const newCardsIntroducedToday = await this.prisma.reviewLog.groupBy({
-      by: ['flashcardId'],
-      where: { userId, createdAt: { gte: todayStart }, stabilityBefore: 0 },
-    });
-
-    const totalWorkloadToday = distinctCardsReviewedToday.length + overdueCount;
-    const remainingTotalQuota = Math.max(0, maxDaily - totalWorkloadToday);
-    const remainingNewQuota = Math.max(
-      0,
-      baseLimit - newCardsIntroducedToday.length,
-    );
-    const allowedNewCards = Math.min(remainingTotalQuota, remainingNewQuota);
-
+    allowedNewCards: number,
+  ): Promise<PrismaFlashcard[]> {
     if (allowedNewCards <= 0) return [];
 
     return this.prisma.flashcard.findMany({

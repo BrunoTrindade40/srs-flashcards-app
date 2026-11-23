@@ -66,3 +66,71 @@ export const checkStreakBonusEligibility = (streak: number): boolean => {
   // A regra de negócio exige um mínimo de 3 dias consecutivos para o bônus
   return streak >= 3;
 };
+
+// SSOT: Limites e validação da geração atômica com IA (RF13 / UC16)
+export const AI_GENERATION_LIMITS = {
+  SOURCE_TEXT_MIN: 20,
+  SOURCE_TEXT_MAX: 15000,
+  MIN_CARDS: 1,
+  MAX_CARDS: 15,
+  DEFAULT_CARDS: 5,
+} as const;
+
+export const validateAiGenerationInput = (
+  sourceText: string,
+  cardCount: number,
+  sourceContext: string,
+): string | null => {
+  const safeText = sourceText.trim();
+  const safeContext = sourceContext.trim();
+
+  if (safeText.length < AI_GENERATION_LIMITS.SOURCE_TEXT_MIN) {
+    return `Forneça pelo menos ${AI_GENERATION_LIMITS.SOURCE_TEXT_MIN} caracteres de conteúdo para gerar flashcards atômicos.`;
+  }
+  if (safeText.length > AI_GENERATION_LIMITS.SOURCE_TEXT_MAX) {
+    return `O texto de entrada excedeu o limite de segurança (${AI_GENERATION_LIMITS.SOURCE_TEXT_MAX} caracteres).`;
+  }
+  if (
+    !Number.isInteger(cardCount) ||
+    cardCount < AI_GENERATION_LIMITS.MIN_CARDS ||
+    cardCount > AI_GENERATION_LIMITS.MAX_CARDS
+  ) {
+    return `Escolha entre ${AI_GENERATION_LIMITS.MIN_CARDS} e ${AI_GENERATION_LIMITS.MAX_CARDS} cartões por geração.`;
+  }
+  if (safeContext.length > 255) {
+    return "O Contexto de Origem não pode exceder 255 caracteres.";
+  }
+
+  return null;
+};
+
+export interface CuratedDraftValidationItem {
+  frontContent: string;
+  backContent: string;
+  sourceContext: string;
+}
+
+export const validateCuratedDrafts = (
+  selectedDrafts: readonly CuratedDraftValidationItem[],
+): string | null => {
+  if (selectedDrafts.length === 0) {
+    return "Selecione pelo menos 1 cartão para salvar no baralho.";
+  }
+  if (selectedDrafts.length > AI_GENERATION_LIMITS.MAX_CARDS) {
+    return `É possível salvar no máximo ${AI_GENERATION_LIMITS.MAX_CARDS} cartões por lote.`;
+  }
+
+  for (let i = 0; i < selectedDrafts.length; i += 1) {
+    const draft = selectedDrafts[i];
+    const cardError = validateFlashcardInput(
+      draft.frontContent,
+      draft.backContent,
+      draft.sourceContext,
+    );
+    if (cardError) {
+      return `Cartão #${i + 1}: ${cardError}`;
+    }
+  }
+
+  return null;
+};

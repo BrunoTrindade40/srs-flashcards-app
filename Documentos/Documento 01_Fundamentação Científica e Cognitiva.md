@@ -54,8 +54,9 @@ As decisões técnicas e de produto abaixo foram adotadas no ciclo de desenvolvi
   - _Decisão e Justificativa:_ O gerenciamento de credenciais e a emissão de JWTs ocorrem via Supabase Auth. O NestJS restringe-se à autorização de rotas (Levantamento de Requisitos, RF01). No _Logout_, a memória RAM é expurgada de forma síncrona via `client.clearStore()` (Revisor de Código Sênior, Seção 1).
   - _Ideia Descartada:_ Autenticação monolítica própria.
 - **Otimização de Cache (Zero-Overfetching)**
-  - _Decisão e Justificativa:_ Derivação de contadores e agregadores estáticos diretamente do `.length` da coleção na memória RAM do cliente, utilizando a interceptação via `TypePolicy` do Apollo Client (Revisor de Código Sênior, Seção 21).
-  - _Ideia Descartada:_ Dependência de campos `_count` do banco nas requisições GraphQL após operações de deleção.
+  - _Decisão e Justificativa:_ A derivação de agregadores obedece ao princípio de cache-first. O operador estático `.length` do frontend deve ser utilizado exclusivamente via `TypePolicy` para interceptar a variável \_count quando a coleção física já estiver materializada em memória (evitando Stale Cache). Para coleções não renderizadas no primeiro fluxo, o cliente é obrigado a solicitar ativamente o nó agregado do banco via `_count` { colecao }, impedindo a transferência completa do array pela rede (Base Canônica §21).
+  - _Ideia Descartada:_ Dependência exclusiva do `.length` em todos os cenários, mesmo quando os dados não estão em cache, ou dependência de campos `_count` do banco nas requisições GraphQL após operações locais de deleção.
+
 - **Telemetria Defensiva (Grampo de Tempo de 60s)**
   - _Decisão e Justificativa:_ O _frontend_ afere o tempo de latência (`reviewDurationMs`) da resposta, mas o _backend_ atua como fonte da verdade, aplicando um grampo matemático máximo de 60 segundos (`Math.min(ms, 60000)`) (Revisor de Código Sênior, Seção 1).
   - _Ideia Descartada:_ Confiar estritamente no tempo aferido pela interface, o que poderia inserir _outliers_ graves nos logs se a aba do navegador fosse abandonada aberta.

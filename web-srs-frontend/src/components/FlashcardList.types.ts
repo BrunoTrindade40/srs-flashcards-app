@@ -7,6 +7,8 @@ export interface FlashcardItemProps {
   // 🔴 REMOVIDO: sourceContext?: string | null;
   // 🟢 CORRIGIDO: Remoção do operador opcional. Exige-se a declaração explícita de nulidade.
   sourceContext: string | null;
+  aiModelSource: string | null;
+  isEditedAfterAi: boolean;
   onEdit: (card: EditingCardState) => void;
   onDelete: (id: string) => void;
 }
@@ -18,6 +20,8 @@ export interface FlashcardListProps {
     backContent: string;
     // 🟢 CORRIGIDO: Nulidade rigorosa imposta aos itens do Array lidos do Cache do Apollo
     sourceContext: string | null;
+    aiModelSource: string | null;
+    isEditedAfterAi: boolean;
   }>;
   hasMore: boolean;
   onLoadMore: () => void;

@@ -30,6 +30,8 @@ export const GET_DECK_DETAILS = graphql(`
         frontContent
         backContent
         sourceContext
+        aiModelSource
+        isEditedAfterAi
       }
     }
   }

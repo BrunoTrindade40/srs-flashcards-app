@@ -7,6 +7,8 @@ import { EditDeckModal } from "../components/EditDeckModal";
 import { EditFlashcardModal } from "../components/EditFlashcardModal";
 import { DeckHeader } from "../components/DeckHeader";
 import { FlashcardList } from "../components/FlashcardList";
+// [STAND BY - FASE 3 / RF13]: Geração de Flashcards com IA fora do escopo da Fase 1
+// import { GenerateFlashcardsModal } from "../components/GenerateFlashcardsModal";
 
 import { useDeckDetails, type EditingCardState } from "../hooks/useDeckDetails";
 import { useToast } from "../hooks/useToast";
@@ -36,6 +38,8 @@ export const DeckDetails: React.FC = () => {
 
   // 2. Transição Limpa: UI States isolados do Motor Apollo
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  // [STAND BY - FASE 3 / RF13]
+  // const [isGenerateAiOpen, setIsGenerateAiOpen] = useState(false);
   const [isEditDeckOpen, setIsEditDeckOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<EditingCardState | null>(null);
   const [deletingCardId, setDeletingCardId] = useState<string | null>(null);
@@ -52,6 +56,13 @@ export const DeckDetails: React.FC = () => {
   // impedindo a remontagem destrutiva de Event Listeners nos Modais filhos.
   const openCreateModal = useCallback(() => setIsCreateOpen(true), []);
   const closeCreateModal = useCallback(() => setIsCreateOpen(false), []);
+
+  // [STAND BY - FASE 3 / RF13]
+  // const openGenerateAiModal = useCallback(() => setIsGenerateAiOpen(true), []);
+  // const closeGenerateAiModal = useCallback(
+  //   () => setIsGenerateAiOpen(false),
+  //   [],
+  // );
 
   const openEditDeckModal = useCallback(() => setIsEditDeckOpen(true), []);
   const closeEditDeckModal = useCallback(() => setIsEditDeckOpen(false), []);
@@ -80,6 +91,8 @@ export const DeckDetails: React.FC = () => {
         backContent,
         sourceContext,
         resetProgress,
+        editingCard.aiModelSource,
+        editingCard.isEditedAfterAi,
       );
       setEditingCard(null);
     },
@@ -143,6 +156,8 @@ export const DeckDetails: React.FC = () => {
         onEditDeck={openEditDeckModal}
         onDeleteDeck={openDeleteDeckModal}
         onCreateCard={openCreateModal}
+        // [STAND BY - FASE 3 / RF13]
+        // onGenerateWithAi={openGenerateAiModal}
       />
 
       <FlashcardList
@@ -157,6 +172,16 @@ export const DeckDetails: React.FC = () => {
       {isCreateOpen && (
         <CreateFlashcardModal deckId={deck.id} onClose={closeCreateModal} />
       )}
+
+      {/* [STAND BY - FASE 3 / RF13]: Geração de Flashcards com IA fora do escopo da Fase 1 (MVP)
+      {isGenerateAiOpen && (
+        <GenerateFlashcardsModal
+          deckId={deck.id}
+          deckTitle={deck.title}
+          onClose={closeGenerateAiModal}
+        />
+      )}
+      */}
 
       {editingCard !== null && (
         <EditFlashcardModal

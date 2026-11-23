@@ -6,6 +6,8 @@ import { GraphQLModule } from '@nestjs/graphql';
 import { Request } from 'express';
 import { join } from 'path';
 import { PrismaModule } from '../prisma/prisma.module';
+// [STAND BY - FASE 3 / RF13]: Geração de Flashcards com IA não faz parte da Fase 1 (MVP)
+// import { AiModule } from './ai/ai.module';
 import { DeckModule } from './deck/deck.module';
 import { FlashcardModule } from './flashcard/flashcard.module';
 import { StudyModule } from './study/study.module';
@@ -32,6 +34,8 @@ import { UserModule } from './user/user.module';
     DeckModule,
     FlashcardModule,
     StudyModule,
+    // [STAND BY - FASE 3 / RF13]: Reativar na Fase 3
+    // AiModule,
   ],
 })
-export class AppModule { }
+export class AppModule {}

@@ -1,6 +1,7 @@
-refactor(frontend): aprimora a11y do toast, contencao de foco e segregacao de tipagem no react 19
+fix(study): incluir estado REVIEW na fila diária e consolidar governança da Fase 1
 
-- Injeta o atributo 'aria-live="polite"' no ToastProvider, garantindo suporte nativo a Screen Readers para feedbacks assincronos.
-- Simplifica a arvore AST omitindo o sufixo '.Provider' no ToastContext, adequando a sintaxe ao padrao nativo do React 19.
-- Adiciona Optional Chaining (?.focus) no cleanup do hook useFocusTrap, prevenindo NullReferenceException durante a desmontagem do DOM.
-- Extrai interfaces e contratos de dominio para novos arquivos dedicados '.types.ts', blindando o Fast Refresh (HMR) do Vite ao restringir arquivos '.tsx' estritamente a exportacao de UI.
+- Inclui CardState.REVIEW na busca de pendentes de dueFlashcards e aplica teto diário (RN01) via take/select no Prisma
+- Alinha filtro temporal defensivo de useStudyEngine ao fim do dia lógico local (RN06) em domain/studyQueue.ts
+- Adiciona testes unitários para StudyService (RF04/RN01) e studyQueue, e atualiza DeckDetails.spec.tsx e Dashboard.spec.tsx
+- Configura AGENTS.md, INDICE_ESCOPO_TCC.md e instala skills locais em .agents/skills/ (edtech, web-dev e revisor)
+- Atualiza escopo da Fase 1 realocando RN04 para Fase 2 e mantendo protótipo de IA (RF13/UC16) comentado em Stand By

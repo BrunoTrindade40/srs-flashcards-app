@@ -1,12 +1,12 @@
-import { InMemoryCache } from "@apollo/client";
+import { InMemoryCache, type Reference } from "@apollo/client/core";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import { GET_DECK } from "../../src/lib/graphql/deck";
+import { ToastProvider } from "../../src/context/ToastProvider";
+import { GET_DECK_DETAILS } from "../../src/lib/graphql/deck";
 import {
   CREATE_FLASHCARD,
-  GET_DECK_FLASHCARDS,
   REMOVE_FLASHCARD,
 } from "../../src/lib/graphql/flashcard";
 import { DeckDetails } from "../../src/pages/DeckDetails";
@@ -14,65 +14,68 @@ import { DeckDetails } from "../../src/pages/DeckDetails";
 const DECK_ID = "deck-uuid-123";
 const FLASHCARD_ID = "card-uuid-456";
 
-const mocks = [
-  // 1. Mock do detalhamento do Baralho
+const buildMocks = () => [
   {
-    request: { query: GET_DECK, variables: { id: DECK_ID } },
+    request: { query: GET_DECK_DETAILS, variables: { id: DECK_ID } },
     result: {
       data: {
         deck: {
+          __typename: "Deck" as const,
           id: DECK_ID,
           title: "Inglês Técnico",
           description: "Terminologias de TI",
-          _count: { flashcards: 1 },
+          sourceLanguage: "pt-BR",
+          targetLanguage: "en-US",
+          isArchived: false,
+          flashcards: [
+            {
+              __typename: "Flashcard" as const,
+              id: FLASHCARD_ID,
+              frontContent: "Database",
+              backContent: "Banco de Dados",
+              sourceContext: null,
+              aiModelSource: null,
+              isEditedAfterAi: false,
+            },
+          ],
         },
       },
     },
   },
-  // 2. Mock da listagem inicial de Cartões
-  {
-    request: { query: GET_DECK_FLASHCARDS, variables: { deckId: DECK_ID } },
-    result: {
-      data: {
-        deckFlashcards: [
-          {
-            id: FLASHCARD_ID,
-            front: "Database",
-            back: "Banco de Dados",
-          },
-        ],
-      },
-    },
-  },
-  // 3. Mock da Mutação de Criação
   {
     request: {
       query: CREATE_FLASHCARD,
       variables: {
         data: {
-          front: "Framework",
-          back: "Estrutura de trabalho",
           deckId: DECK_ID,
+          frontContent: "Framework",
+          backContent: "Estrutura de trabalho",
+          sourceContext: null,
         },
       },
     },
     result: {
       data: {
         createFlashcard: {
+          __typename: "Flashcard" as const,
           id: "new-card-uuid",
-          front: "Framework",
-          back: "Estrutura de trabalho",
+          frontContent: "Framework",
+          backContent: "Estrutura de trabalho",
+          sourceContext: null,
+          imageUrl: null,
+          audioUrl: null,
+          aiModelSource: null,
+          isEditedAfterAi: false,
         },
       },
     },
   },
-  // 4. Mock da Mutação de Exclusão (Soft Delete / Anonimização no Backend)
   {
     request: { query: REMOVE_FLASHCARD, variables: { id: FLASHCARD_ID } },
     result: {
       data: {
         removeFlashcard: {
-          __typename: "Flashcard", // Tipagem estrita exigida pelo Apollo 4.2.7
+          __typename: "Flashcard" as const,
           id: FLASHCARD_ID,
         },
       },
@@ -82,15 +85,27 @@ const mocks = [
 
 describe("Integração da Rota: DeckDetails e Mutações", () => {
   const renderComponent = () => {
-    // CORREÇÃO: Criação de um cache isolado com a TypePolicy instruindo
-    // o MockedProvider a como tratar o array 'deckFlashcards' durante o teste.
     const testCache = new InMemoryCache({
       typePolicies: {
-        Query: {
+        Deck: {
           fields: {
-            deckFlashcards: {
-              merge(_existing, incoming) {
-                return incoming;
+            flashcards: {
+              keyArgs: false,
+              merge(
+                existing: readonly Reference[] = [],
+                incoming: readonly Reference[] = [],
+                { readField },
+              ) {
+                const merged = [...existing];
+                const existingIds = new Set(
+                  existing.map((ref) => readField("id", ref)),
+                );
+                incoming.forEach((ref) => {
+                  if (!existingIds.has(readField("id", ref))) {
+                    merged.push(ref);
+                  }
+                });
+                return merged;
               },
             },
           },
@@ -99,13 +114,14 @@ describe("Integração da Rota: DeckDetails e Mutações", () => {
     });
 
     return render(
-      // CORREÇÃO: Injeção explícita da prop 'cache'
-      <MockedProvider mocks={mocks} cache={testCache}>
-        <MemoryRouter initialEntries={[`/deck/${DECK_ID}`]}>
-          <Routes>
-            <Route path="/deck/:deckId" element={<DeckDetails />} />
-          </Routes>
-        </MemoryRouter>
+      <MockedProvider mocks={buildMocks()} cache={testCache}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={[`/deck/${DECK_ID}`]}>
+            <Routes>
+              <Route path="/deck/:deckId" element={<DeckDetails />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
       </MockedProvider>,
     );
   };
@@ -113,54 +129,51 @@ describe("Integração da Rota: DeckDetails e Mutações", () => {
   it("deve carregar os dados iniciais do baralho e listar os cartões", async () => {
     renderComponent();
 
-    // Aguarda a resolução da Query
     expect(await screen.findByText("Inglês Técnico")).toBeInTheDocument();
     expect(screen.getByText("Database")).toBeInTheDocument();
+    expect(screen.getByText("Banco de Dados")).toBeInTheDocument();
   });
 
-  it("deve atualizar o cache otimista e a interface ao criar um novo flashcard", async () => {
+  it("deve atualizar o cache em O(1) e exibir o novo flashcard após criação", async () => {
     renderComponent();
     await screen.findByText("Inglês Técnico");
 
-    // Abre o Modal
-    fireEvent.click(screen.getByText("+ Criar Flashcard"));
+    fireEvent.click(screen.getByRole("button", { name: "+ Criar Card" }));
 
-    // Preenche os limites de input testados anteriormente
     const frontInput = await screen.findByPlaceholderText(
-      "Ex: O que é a Mitocôndria?",
+      /Qual a identidade de Euler/i,
     );
     const backInput = screen.getByPlaceholderText(
-      "Ex: É o organelo responsável pela respiração celular e produção de energia.",
+      /Digite a resposta ou explicação detalhada/i,
     );
 
     fireEvent.change(frontInput, { target: { value: "Framework" } });
     fireEvent.change(backInput, { target: { value: "Estrutura de trabalho" } });
 
-    // Submete a Mutação
-    fireEvent.click(screen.getByText("Salvar e Adicionar Outro"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar e Criar Card" }),
+    );
 
-    // Valida se o cache refletiu o novo item no DOM sem reload da página
     await waitFor(() => {
       expect(screen.getByText("Framework")).toBeInTheDocument();
     });
   });
 
-  it("deve remover o flashcard da interface via cache ao confirmar a exclusão", async () => {
+  it("deve remover o flashcard da interface via cache.evict ao confirmar a exclusão", async () => {
     renderComponent();
 
-    // Aguarda o item inicial renderizar
     const cardFront = await screen.findByText("Database");
     expect(cardFront).toBeInTheDocument();
 
-    // Clica no botão de excluir do cartão específico
-    const deleteButtons = screen.getAllByText("Excluir");
-    fireEvent.click(deleteButtons[0]);
+    const deleteButtons = screen.getAllByRole("button", { name: "Excluir" });
+    // O índice 0 pertence ao DeckHeader ("Excluir" do baralho); o índice 1 pertence ao cartão
+    fireEvent.click(deleteButtons[1]);
 
-    // Confirma a ação no Modal (ConfirmModal)
-    const confirmButton = await screen.findByText("Sim, Excluir");
+    const confirmButton = await screen.findByRole("button", {
+      name: "Confirmar",
+    });
     fireEvent.click(confirmButton);
 
-    // Valida se o nó foi removido do DOM (Cache atualizado)
     await waitFor(() => {
       expect(screen.queryByText("Database")).not.toBeInTheDocument();
     });

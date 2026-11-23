@@ -34,7 +34,7 @@ _(Nota de Arquitetura)_: A query e a validação lógica que misturam cards no "
 - **Limites Diários e Priorização de Fila (RN01):** Ordenação estrita da fila de agendamento (1º Atrasados, 2º Hoje, 3º Novos) limitando cargas diárias extremas quantitativamente.
 - **Prevenção de Envenenamento de Dados (RN02):** Modal obrigatório "Resetar Progresso de Estudo" perante a alteração de conteúdos que possuem histórico. O reset retorna o cartão para o estado 'New', anulando as métricas de Stability, Difficulty e Retrievability.
 - **Isolamento Atômico do Conhecimento (RN03):** Flashcards devem imperativamente transitar pela "Fase de Aprendizado" inicial antes da gradação para intervalos longos.
-- **Envio de Notificações (RN04):** O sistema aciona rotinas de agendador (cron jobs) para disparar notificações baseadas na modelagem comportamental de Fogg a usuários com pendências.
+- _(Nota de Escopo)_: **Envio de Notificações (RN04)** foi realocado para a **Fase 2 (TCC 2)**; o pacote `@nestjs/schedule` permanece como dependência de fundação no backend.
 - **Sincronização Temporal e Rollover de Sessão (RN06):** Novo dia de estudo é calculado localmente baseado no fuso do cliente, contendo um Offset estabelecido fixamente às 04:00 AM para consolidação natural pelo sono.
 - **Leech Protection e Suspensão de Cartões (RN07):** Cartões detentores de falhas consecutivas além do limite (ex: 8) sofrem suspensão automatizada (Hardcoded via `SUSPENDED_STATE = 4` e due date `2099-12-31`).
 - **Flag de Fadiga Cognitiva (RN08):** O sistema assinala metadados estocásticos em logs contendo a flag `isFatiguedReview = true` nos eventos que extrapolem 100% da carga orgânica recomendada diária, ignorando estas execuções na otimização por gradiente descendente do modelo estocástico FSRS.
@@ -42,7 +42,7 @@ _(Nota de Arquitetura)_: A query e a validação lógica que misturam cards no "
 ## 4. Requisitos de Interface e Experiência (UX/UI)
 
 - **Estruturação de Layout Flexível e Previsibilidade (UI01):** Posicionamentos definidos arquiteturalmente via Flexbox. A adoção das lógicas em CSS Grid é expressamente proibida no projeto.
-- **Componentes de Ancoragem Estática (UI02):** Configuração em modo invariável para cor e estilo de Header e Footer evitando inversões temáticas em temas dark/light.
+- **Componente de Ancoragem Estática Superior (UI02):** A barra superior (`Header` e `StudyHeader`) mantém padrão claro imutável (`bg-white`) contrastando com o corpo escuro (`slate-950`), dispensando rodapé global fixo para preservar a carga cognitiva mínima (`UI03`).
 - **Fluxo de Orientação Mínima (UI03):** Interface de tela cheia sem fragmentações desnecessárias durante a revisão.
 - **Navegação Integrada por Teclado (UI04):** Redução da necessidade de interações via mouse mapeando atalhos nativos (Espaço para abrir e 1, 2, 3, 4 para avaliação qualificada).
 - **Tela de Curadoria Visual (UI05):** Renderização de bloco de visualização (preview responsivo) antes de inclusões definitivas.

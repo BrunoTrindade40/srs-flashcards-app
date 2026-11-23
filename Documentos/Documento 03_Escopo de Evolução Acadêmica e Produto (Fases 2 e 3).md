@@ -18,6 +18,7 @@ Fontes utilizadas: Levantamento de Requisitos, Documento 02_Especificação do M
 
 ### Regras de Negócio e Interface
 
+- **RN04 - Envio de Notificações:** Rotinas de agendador (`@nestjs/schedule` / cron jobs) para identificar usuários com revisões pendentes no dia e disparar notificações em horários de alta probabilidade de abertura, alinhadas ao Modelo Comportamental de Fogg. _(Realocada da Fase 1 para a Fase 2; pacote `@nestjs/schedule` já presente no backend como fundação)._
 - **RN09 - Modulação de Cartões Novos:** Suspensão automática de novas aquisições de decks perante a deteção de um estado de fadiga e erro sistemático no período pregresso.
 - **RN10 - Dias de Consolidação:** Aferição rígida no calendário suspendendo entregas para promover saneamento de fluxos volumosos em atraso.
 - **RN11 - Multiplicador de Consistência (Streak):** Aplica gatilhos comportamentais contrários ao método de Cramming.

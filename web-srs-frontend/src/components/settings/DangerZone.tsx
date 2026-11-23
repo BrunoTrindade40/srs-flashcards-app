@@ -1,20 +1,26 @@
-// 🔵 SUGESTÃO: Injeção do React para tipagem do FC
 import React, { useState } from "react";
 import { useMutation } from "@apollo/client/react";
+import { useNavigate } from "react-router-dom"; // 1. Acoplamento de Navegação Declarativa
 import { useAuth } from "../../hooks/useAuth";
 import { useToast } from "../../hooks/useToast";
 import { ANONYMIZE_ME } from "../../lib/graphql/settings";
+import { client } from "../../lib/apollo";
 import type { DangerZoneProps } from "./DangerZone.types";
 
 export const DangerZone: React.FC<DangerZoneProps> = ({ onClose }) => {
   const { showToast } = useToast();
   const { logout } = useAuth();
+  const navigate = useNavigate(); // 2. Instanciação do hook do Router
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
   const [anonymizeMe, { loading: anonymizing }] = useMutation(ANONYMIZE_ME);
 
   const handleDeleteAccount = async () => {
     try {
       await anonymizeMe();
+
+      // Purga a camada de memória local estritamente
+      await client.clearStore();
+
       showToast(
         "Direito ao esquecimento exercido. Seus dados foram anonimizados irreversivelmente.",
         "success",
@@ -23,9 +29,11 @@ export const DangerZone: React.FC<DangerZoneProps> = ({ onClose }) => {
       try {
         await logout();
         onClose();
+        // 3. Destruição graciosa da árvore (Substitui o window.location forçado)
+        navigate("/", { replace: true });
       } catch {
-        // Fail-Safe em caso de erro do ciclo de purga
-        window.location.href = "/";
+        // 4. Fail-Safe com navegação estruturada SPA, protegendo o empilhamento do browser
+        navigate("/", { replace: true });
       }
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -44,7 +52,6 @@ export const DangerZone: React.FC<DangerZoneProps> = ({ onClose }) => {
           Ao excluir sua conta, você exerce o <b>direito ao esquecimento</b>.
           Seus dados sofrerão anonimização irreversível.
         </p>
-
         {!showConfirmDelete ? (
           <button
             type="button"

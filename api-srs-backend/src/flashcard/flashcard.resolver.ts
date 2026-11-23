@@ -2,7 +2,6 @@ import { UseGuards } from '@nestjs/common';
 import {
   Args,
   ID,
-  Int,
   Mutation,
   Parent,
   Query,
@@ -14,12 +13,13 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { User } from '../user/models/user.model';
 import { CreateFlashcardInput } from './dto/create-flashcard.input';
+// [STAND BY - FASE 3 / RF13]: Persistência em lote da curadoria de IA
+// import { CreateFlashcardsBatchInput } from './dto/create-flashcards-batch.input';
 import { UpdateFlashcardInput } from './dto/update-flashcard.input';
 import { FlashcardService } from './flashcard.service';
 import { FsrsDataLoader } from './dataloaders/fsrs.dataloader';
 import { Flashcard } from './models/flashcard.model';
 import { CardState } from '@prisma/client';
-import { toFsrsState } from '../study/models/card-state.mapper';
 
 @Resolver(() => Flashcard)
 @UseGuards(GqlAuthGuard)
@@ -37,6 +37,18 @@ export class FlashcardResolver {
   ): Promise<Flashcard> {
     return this.flashcardService.createFlashcard(user.id, data);
   }
+
+  // [STAND BY - FASE 3 / RF13]: Persistência em lote da curadoria visual de IA (fora do escopo da Fase 1)
+  // @Mutation(() => [Flashcard], {
+  //   description:
+  //     'Persiste em lote transacional os flashcards aprovados na curadoria visual (RF13 / UC16).',
+  // })
+  // async createFlashcardsBatch(
+  //   @CurrentUser() user: User,
+  //   @Args('data') data: CreateFlashcardsBatchInput,
+  // ): Promise<Flashcard[]> {
+  //   return this.flashcardService.createFlashcardsBatch(user.id, data);
+  // }
 
   @Query(() => [Flashcard], { name: 'deckFlashcards' })
   async getDeckFlashcards(
