@@ -39,6 +39,25 @@ export const validateCredentialsInput = (email: string, password: string): strin
   return null;
 };
 
+// SSOT: Validação pura da etapa final de recuperação de senha (RF16 / Base Canônica §36)
+export const validatePasswordResetInput = (
+  password: string,
+  confirmPassword: string,
+): string | null => {
+  const safePassword = password.trim();
+  const safeConfirm = confirmPassword.trim();
+
+  if (safePassword.length < 6) {
+    return "A nova senha deve ter no mínimo 6 caracteres.";
+  }
+
+  if (safePassword !== safeConfirm) {
+    return "As senhas informadas não conferem.";
+  }
+
+  return null;
+};
+
 // SSOT: Formato HH:mm compartilhado com UpdateUserSettingsInput no Backend (RN06)
 export const ROLLOVER_TIME_REGEX = /^([0-1]?[0-9]|2[0-3]):([0-5][0-9])$/;
 
