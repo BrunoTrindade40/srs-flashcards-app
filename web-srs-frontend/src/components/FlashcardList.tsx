@@ -131,17 +131,21 @@ const FlashcardListItem: React.FC<FlashcardItemProps> = React.memo(
 
 export const FlashcardList: React.FC<FlashcardListProps> = ({
   flashcards,
+  totalCount,
   hasMore,
   onLoadMore,
   onEditCard,
   onDeleteCard,
 }) => {
   const hasCards = flashcards.length > 0;
+  const isPartiallyVisible = totalCount > flashcards.length;
 
   return (
     <div className="flex flex-col gap-4">
       <h2 className="text-lg font-bold text-slate-100">
-        Cartões no Baralho ({flashcards.length})
+        {isPartiallyVisible
+          ? `Cartões no Baralho (Exibindo ${flashcards.length} de ${totalCount})`
+          : `Cartões no Baralho (${totalCount})`}
       </h2>
 
       {!hasCards ? (

@@ -36,7 +36,7 @@ export function useDeckDetails(deckId: string | null) {
   });
 
   const deck = data?.deck ?? null;
-  const allFlashcards = deck?.flashcards ?? [];
+  const allFlashcards = useMemo(() => deck?.flashcards ?? [], [deck?.flashcards]);
   const totalCount = allFlashcards.length;
 
   // 🟢 CORRIGIDO: Mapeamento defensivo com memoização.
@@ -331,6 +331,7 @@ export function useDeckDetails(deckId: string | null) {
     loading,
     error,
     visibleFlashcards,
+    totalCount,
     hasMore,
     handleLoadMore,
     deletingDeck,

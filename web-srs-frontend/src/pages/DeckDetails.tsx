@@ -28,6 +28,7 @@ export const DeckDetails: React.FC = () => {
     error,
     hasMore,
     visibleFlashcards,
+    totalCount,
     handleLoadMore,
     deletingDeck,
     handleSaveEdit,
@@ -148,7 +149,7 @@ export const DeckDetails: React.FC = () => {
           to="/dashboard"
           className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-slate-200 transition-colors bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg border border-slate-700 shadow-sm"
         >
-          <span> Voltar ao Dashboard</span>
+          <span>← Voltar ao Dashboard</span>
         </Link>
       </div>
 
@@ -169,6 +170,7 @@ export const DeckDetails: React.FC = () => {
 
       <FlashcardList
         flashcards={visibleFlashcards}
+        totalCount={totalCount}
         hasMore={hasMore}
         onLoadMore={handleLoadMore}
         onEditCard={setEditingCard}

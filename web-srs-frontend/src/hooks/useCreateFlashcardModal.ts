@@ -1,6 +1,6 @@
 // src/hooks/useCreateFlashcardModal.ts
 import { useMutation } from "@apollo/client/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { CREATE_FLASHCARD } from "../lib/graphql/flashcard";
 import { useToast } from "./useToast";
 import type { Reference } from "@apollo/client/core";
@@ -52,16 +52,6 @@ export function useCreateFlashcardModal({
     // modal ser destruído pelo onClose() causa processamento inútil na thread do React.
     onClose();
   }, [onClose]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        handleClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleClose]);
 
   const handleSubmit = async (e?: React.SyntheticEvent<HTMLFormElement>) => {
     if (e) e.preventDefault();

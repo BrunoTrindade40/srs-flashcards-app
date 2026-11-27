@@ -1,0 +1,6 @@
+# Arquivo local temporário usado para redigir mensagens de commit
+commit.txt
+
+# Metadados de sistema operacional
+.DS_Store
+Thumbs.db

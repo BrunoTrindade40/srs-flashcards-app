@@ -119,6 +119,7 @@ describe("Componentes de Leech Protection (RN07 & Base Canônica §35)", () => {
             state: "SUSPENDED",
           },
         ]}
+        totalCount={1}
         hasMore={false}
         onLoadMore={vi.fn()}
         onEditCard={vi.fn()}

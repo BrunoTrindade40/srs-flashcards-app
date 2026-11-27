@@ -30,7 +30,7 @@ export const Dashboard: React.FC = () => {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] w-full gap-4">
-        <div className="text-amber-500 text-4xl animate-pulse"> </div>
+        <div className="text-amber-500 text-4xl animate-pulse">🧠</div>
         <div className="text-slate-500 font-medium text-sm animate-pulse tracking-wider uppercase">
           Carregando seu painel cognitivo...
         </div>
@@ -41,7 +41,7 @@ export const Dashboard: React.FC = () => {
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh] w-full gap-4 p-6 text-center">
-        <span className="text-5xl"> </span>
+        <span className="text-5xl">⚠️</span>
         <h2 className="text-xl font-bold text-rose-500">
           Erro ao carregar dados do Dashboard.
         </h2>
@@ -59,7 +59,6 @@ export const Dashboard: React.FC = () => {
         <div className="flex flex-col gap-1">
           <h1 className="text-3xl font-extrabold text-slate-100 flex items-center gap-3">
             <span>Olá, {userName}</span>
-            <span className="text-2xl"> </span>
           </h1>
           <p className="text-slate-400 text-sm">
             Acompanhe o seu progresso e mantenha sua rotina de retenção ativa.

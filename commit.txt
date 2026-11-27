@@ -1,7 +1,0 @@
-fix(study): incluir estado REVIEW na fila diária e consolidar governança da Fase 1
-
-- Inclui CardState.REVIEW na busca de pendentes de dueFlashcards e aplica teto diário (RN01) via take/select no Prisma
-- Alinha filtro temporal defensivo de useStudyEngine ao fim do dia lógico local (RN06) em domain/studyQueue.ts
-- Adiciona testes unitários para StudyService (RF04/RN01) e studyQueue, e atualiza DeckDetails.spec.tsx e Dashboard.spec.tsx
-- Configura AGENTS.md, INDICE_ESCOPO_TCC.md e instala skills locais em .agents/skills/ (edtech, web-dev e revisor)
-- Atualiza escopo da Fase 1 realocando RN04 para Fase 2 e mantendo protótipo de IA (RF13/UC16) comentado em Stand By

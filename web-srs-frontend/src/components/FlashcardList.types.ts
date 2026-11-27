@@ -24,6 +24,7 @@ export interface FlashcardListProps {
     isEditedAfterAi: boolean;
     state: CardState;
   }>;
+  totalCount: number;
   hasMore: boolean;
   onLoadMore: () => void;
   onEditCard: (card: EditingCardState) => void;
