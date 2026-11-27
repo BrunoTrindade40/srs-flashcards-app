@@ -7,7 +7,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { User as PrismaUser } from '@prisma/client';
+import { Prisma, User as PrismaUser } from '@prisma/client';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -62,24 +62,72 @@ export class UserService implements OnModuleInit {
   }
 
   /**
-   * Abordagem KISS & Atômica: Upsert Silencioso.
-   * Evita "Race Conditions" (condições de corrida) em requisições paralelas.
+   * Sincroniza o usuário autenticado no Supabase Auth com a tabela `users` do PostgreSQL.
+   *
+   * Por que não chamamos `prisma.user.upsert()` diretamente em toda requisição?
+   * 1. Performance (Fast-Path): na maioria das requisições autenticadas o registro já
+   *    existe e nem `email` nem `name` mudaram — evitar `UPDATE` desnecessário poupa
+   *    escrita e locks de linha no PostgreSQL.
+   * 2. Idempotência contra Race Condition (`P2002`): no primeiro acesso após confirmação
+   *    de e-mail, o frontend dispara queries paralelas (`GET_ME` e `GET_MY_DECKS`) que
+   *    passam simultaneamente pelo `GqlAuthGuard`. Como `users` possui duas colunas
+   *    `@unique` (`authId` e `email`), duas tentativas concorrentes de criação podem
+   *    colidir em `users_email_key` (`P2002`). Ao capturar `P2002` e consultar novamente
+   *    por `authId`, recuperamos o registro recém-criado pela requisição irmã sem falhar;
+   *    se o `authId` ainda não existir, relançamos o erro (conflito genuíno de e-mail
+   *    pertencente a outra conta) para o `PrismaExceptionFilter`.
    */
   async upsertUserByAuthId(
     authId: string,
     email: string,
     name: string,
   ): Promise<PrismaUser> {
-    return this.prisma.user.upsert({
+    const existingUser = await this.prisma.user.findUnique({
       where: { authId },
-      update: { email, name }, // Mantém dados sincronizados com o Supabase
-      create: {
-        authId,
-        email,
-        name,
-        // timezone, maxDailyReviews, etc., assumem o @default() do schema.prisma
-      },
     });
+
+    if (
+      existingUser &&
+      existingUser.email === email &&
+      existingUser.name === name
+    ) {
+      return existingUser;
+    }
+
+    try {
+      // `return await` é obrigatório aqui para que rejeições do Prisma sejam
+      // capturadas pelo bloco `catch` abaixo.
+      return await this.prisma.user.upsert({
+        where: { authId },
+        update: { email, name }, // Mantém dados sincronizados com o Supabase
+        create: {
+          authId,
+          email,
+          name,
+          // timezone, maxDailyReviews, etc., assumem o @default() do schema.prisma
+        },
+      });
+    } catch (error: unknown) {
+      // Recuperação idempotente apenas quando o conflito único (P2002) decorre
+      // de uma requisição concorrente que acabou de criar este mesmo `authId`.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        const concurrentUser = await this.prisma.user.findUnique({
+          where: { authId },
+        });
+
+        if (concurrentUser) {
+          this.logger.debug(
+            `Race condition P2002 resolvida de forma idempotente no primeiro login (authId=${authId}).`,
+          );
+          return concurrentUser;
+        }
+      }
+
+      throw error;
+    }
   }
 
   async findByAuthId(authId: string): Promise<PrismaUser | null> {

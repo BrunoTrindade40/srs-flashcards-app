@@ -1,9 +1,11 @@
 import {
   BadRequestException,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import { createClient } from '@supabase/supabase-js';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -278,5 +280,162 @@ describe('UserService — Anonimização Irreversível LGPD (RF15 / RNF08)', () 
     );
 
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('UserService — Sincronização de Usuário (upsertUserByAuthId)', () => {
+  const authId = 'auth-supabase-uuid-sync';
+  const email = 'estudante@exemplo.com';
+  const name = 'Estudante';
+
+  let mockPrisma: {
+    user: {
+      findUnique: jest.Mock;
+      upsert: jest.Mock;
+    };
+  };
+  let mockConfig: { get: jest.Mock };
+  let service: UserService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    // Silencia logs de debug da recuperação idempotente durante a execução dos testes
+    jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined);
+
+    mockPrisma = {
+      user: {
+        findUnique: jest.fn(),
+        upsert: jest.fn(),
+      },
+    };
+
+    mockConfig = {
+      get: jest.fn((key: string) => {
+        if (key === 'SUPABASE_URL') return 'https://project.supabase.co';
+        if (key === 'SUPABASE_SECRET_KEY') return 'sb_secret_test_key';
+        return undefined;
+      }),
+    };
+
+    service = new UserService(
+      mockPrisma as unknown as PrismaService,
+      mockConfig as unknown as ConfigService,
+    );
+    // Fora do container NestJS, o lifecycle hook precisa ser invocado manualmente
+    service.onModuleInit();
+  });
+
+  it('deve utilizar fast-path e retornar imediatamente sem upsert quando email e name não mudaram', async () => {
+    const existingUser = {
+      id: 'user-uuid-1',
+      authId,
+      email,
+      name,
+    };
+    mockPrisma.user.findUnique.mockResolvedValueOnce(existingUser);
+
+    const result = await service.upsertUserByAuthId(authId, email, name);
+
+    expect(result).toEqual(existingUser);
+    expect(mockPrisma.user.findUnique).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({
+      where: { authId },
+    });
+    expect(mockPrisma.user.upsert).not.toHaveBeenCalled();
+  });
+
+  it('deve executar upsert no primeiro acesso (findUnique null) e quando email ou name divergirem', async () => {
+    const createdUser = {
+      id: 'user-uuid-1',
+      authId,
+      email,
+      name,
+    };
+    mockPrisma.user.findUnique.mockResolvedValueOnce(null);
+    mockPrisma.user.upsert.mockResolvedValueOnce(createdUser);
+
+    const createdResult = await service.upsertUserByAuthId(
+      authId,
+      email,
+      name,
+    );
+
+    expect(createdResult).toEqual(createdUser);
+    expect(mockPrisma.user.upsert).toHaveBeenNthCalledWith(1, {
+      where: { authId },
+      update: { email, name },
+      create: { authId, email, name },
+    });
+
+    const updatedUser = {
+      id: 'user-uuid-1',
+      authId,
+      email: 'novo@exemplo.com',
+      name: 'Bruno',
+    };
+    mockPrisma.user.findUnique.mockResolvedValueOnce(createdUser);
+    mockPrisma.user.upsert.mockResolvedValueOnce(updatedUser);
+
+    const updatedResult = await service.upsertUserByAuthId(
+      authId,
+      'novo@exemplo.com',
+      'Bruno',
+    );
+
+    expect(updatedResult).toEqual(updatedUser);
+    expect(mockPrisma.user.upsert).toHaveBeenNthCalledWith(2, {
+      where: { authId },
+      update: { email: 'novo@exemplo.com', name: 'Bruno' },
+      create: { authId, email: 'novo@exemplo.com', name: 'Bruno' },
+    });
+  });
+
+  it('deve recuperar o usuário de forma idempotente quando houver Race Condition P2002 para o mesmo authId', async () => {
+    const concurrentUser = {
+      id: 'user-uuid-concurrent',
+      authId,
+      email,
+      name,
+    };
+    const p2002Error = new Prisma.PrismaClientKnownRequestError(
+      'Unique constraint failed on the constraint: `users_email_key`',
+      {
+        code: 'P2002',
+        clientVersion: '7.10.1',
+      },
+    );
+
+    mockPrisma.user.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(concurrentUser);
+    mockPrisma.user.upsert.mockRejectedValueOnce(p2002Error);
+
+    const result = await service.upsertUserByAuthId(authId, email, name);
+
+    expect(result).toEqual(concurrentUser);
+    expect(mockPrisma.user.findUnique).toHaveBeenCalledTimes(2);
+    expect(mockPrisma.user.findUnique).toHaveBeenNthCalledWith(2, {
+      where: { authId },
+    });
+  });
+
+  it('deve relançar erro P2002 quando o conflito de e-mail pertencer a outro authId', async () => {
+    const p2002Error = new Prisma.PrismaClientKnownRequestError(
+      'Unique constraint failed on the constraint: `users_email_key`',
+      {
+        code: 'P2002',
+        clientVersion: '7.10.1',
+      },
+    );
+
+    mockPrisma.user.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+    mockPrisma.user.upsert.mockRejectedValueOnce(p2002Error);
+
+    await expect(
+      service.upsertUserByAuthId(authId, email, name),
+    ).rejects.toBe(p2002Error);
+    expect(mockPrisma.user.findUnique).toHaveBeenCalledTimes(2);
   });
 });
