@@ -15,8 +15,11 @@ export function toCardState(state: State): CardState {
       return CardState.REVIEW;
     case State.Relearning:
       return CardState.RELEARNING;
-    default:
-      throw new Error(`Estado FSRS inválido: ${state}`);
+    default: {
+      // Base Canônica §2: checagem exaustiva via `never` + `String()` evita erro de template literal
+      const exhaustiveCheck: never = state;
+      throw new Error(`Estado FSRS inválido: ${String(exhaustiveCheck)}`);
+    }
   }
 }
 

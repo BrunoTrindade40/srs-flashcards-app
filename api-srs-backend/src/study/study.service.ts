@@ -7,12 +7,14 @@ import {
   Flashcard as PrismaFlashcard,
   CardFSRSData,
   CardState,
+  Prisma,
 } from '@prisma/client';
 import {
   createEmptyCard,
   FSRS,
   Card as FSRSCard,
   Grade,
+  Rating,
   RecordLogItem,
 } from 'ts-fsrs';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -26,11 +28,16 @@ import { toCardState, toFsrsState } from './models/card-state.mapper';
 
 import { ReviewResult } from './models/review-result.model';
 
-// 🟡 ALERTA CORRIGIDO: Interface para aplicar Duck Typing e eliminar o 'any'
+// Base Canônica §2: Interfaces estruturais eliminam completamente uso de `any`
 interface StreakDataPayload {
   isFirstStudyOfDay: boolean;
   current: number;
   longest: number;
+}
+
+interface StreakUserRecord {
+  currentStreak: number;
+  longestStreak: number;
 }
 
 // -----------------------------------------------------------------------------
@@ -53,20 +60,52 @@ const RATING_XP_MAP: Record<number, number> = {
   4: 15,
 };
 
-const computeNextFsrsState = (
-  rating: number,
-  fsrsDataRecord: CardFSRSData | null,
-  fsrsWeights: any, // 🟡 fora do escopo: tipar como Prisma.JsonValue depois
-): RecordLogItem => {
-  let activeFsrs = new FSRS({});
-  if (fsrsWeights && Array.isArray(fsrsWeights)) {
-    activeFsrs = new FSRS({ w: fsrsWeights as number[] });
-  }
+/**
+ * Type Guard estrito para validar pesos FSRS-6 persistidos como JSON no PostgreSQL,
+ * impedindo coerções inseguras ou `any` na instanciação do modelo estocástico (Base Canônica §2).
+ */
+const isNumberArray = (
+  value: Prisma.JsonValue | null | undefined,
+): value is number[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every((item): item is number => typeof item === 'number');
 
-  const now = new Date(); // ✅ 'now' definido
+/**
+ * Converte a nota numérica (1..4) da API GraphQL para o enum Grade tipado do ts-fsrs,
+ * dispensando type assertions (`as Grade`) e garantindo validação determinística na fronteira.
+ */
+const toFsrsGrade = (rating: number): Grade => {
+  switch (rating) {
+    case 1:
+      return Rating.Again;
+    case 2:
+      return Rating.Hard;
+    case 3:
+      return Rating.Good;
+    case 4:
+      return Rating.Easy;
+    default:
+      throw new ForbiddenException(
+        'Avaliação inválida. Use 1 (Again) a 4 (Easy).',
+      );
+  }
+};
+
+const computeNextFsrsState = (
+  grade: Grade,
+  fsrsDataRecord: CardFSRSData | null,
+  fsrsWeights: Prisma.JsonValue | null | undefined,
+): RecordLogItem => {
+  // Usa pesos FSRS-6 customizados quando válidos no JSON; caso contrário usa os pesos padrão
+  const activeFsrs = isNumberArray(fsrsWeights)
+    ? new FSRS({ w: fsrsWeights })
+    : new FSRS({});
+
+  const now = new Date();
 
   const currentFsrsCard: FSRSCard = !fsrsDataRecord
-    ? createEmptyCard(now) // ✅ factory: state = State.New, due = now
+    ? createEmptyCard(now)
     : {
         due: fsrsDataRecord.due,
         stability: fsrsDataRecord.stability,
@@ -80,7 +119,7 @@ const computeNextFsrsState = (
         learning_steps: 0,
       };
 
-  return activeFsrs.next(currentFsrsCard, new Date(), rating as Grade);
+  return activeFsrs.next(currentFsrsCard, now, grade);
 };
 
 // -----------------------------------------------------------------------------
@@ -197,11 +236,7 @@ export class StudyService {
     rating: number,
     reviewDurationMs: number,
   ): Promise<ReviewResult> {
-    if (![1, 2, 3, 4].includes(rating)) {
-      throw new ForbiddenException(
-        'Avaliação inválida. Use 1 (Again) a 4 (Easy).',
-      );
-    }
+    const grade = toFsrsGrade(rating);
 
     const sanitizedDurationMs = Math.max(
       0,
@@ -263,7 +298,7 @@ export class StudyService {
 
     // Cálculo Matemático Puro
     const reviewResult = computeNextFsrsState(
-      rating,
+      grade,
       fsrsDataRecord,
       userRecord?.fsrsWeights,
     );
@@ -433,9 +468,9 @@ export class StudyService {
 
   private async resolveStreak(
     userId: string,
-    userRecord: any,
+    userRecord: StreakUserRecord | null,
     todayStart: Date,
-  ) {
+  ): Promise<StreakDataPayload> {
     let current = userRecord?.currentStreak ?? 0;
     let longest = userRecord?.longestStreak ?? 0;
     let isFirstStudyOfDay = false;
