@@ -2,7 +2,8 @@
 # Documento: Gems, Prompts e Material de Referência
 Área: Metodologia, Engenharia de Prompt e Bibliografia
 Data de geração: 2026-09-16
-Status: Revisado
+Última revisão: 2026-11-27
+Status: Consolidado (Fase 1 / TCC 1)
 Fontes utilizadas: Referencial Científico (TCC - Fontes); SOP_EdTech_Guidelines.md (raiz do repositório); revisorCodigoSeniorRefeito.md (versão canônica; revisorCodigoSenior.legado.md superseded, não citar).
 ---
 
@@ -142,7 +143,7 @@ As decisões de engenharia de software e design de interação da plataforma for
 
 ## 4. PRÓXIMOS PASSOS
 
-1. **Materialização dos Gems:** Documentar e materializar fisicamente os dois Gems ("Especialista e Mentor em EdTech" e "Revisor de Código Sênior") como Experts/Skills reutilizáveis, preservando as instruções canônicas de cada Gem e seus respectivos formatos de resposta (diagnóstico em 5 seções para o mentor; relatório de revisão com severidade 🔴/🟡/🔵 para o revisor).
+1. **Materialização dos Gems (Concluído):** Os dois Gems originais e o agente construtor foram consolidados como skills reutilizáveis versionadas em `.agents/skills/` (`especialista-mentor-edtech-v2`, `revisor-codigo-senior-v2` e `web-dev-specialist-v2`), preservando as instruções canônicas de cada papel e os respectivos formatos de resposta.
 2. **Verificação Bibliográfica Final:** Conferir na fonte primária as faixas de páginas de FOGG (p. 1-7) e YE (p. 438-449) e o título de WOZNIAK antes da entrega definitiva à banca.
 
 **Item encerrado:** o alinhamento do PWA Offline (RNF07) foi concluído — o Documento 05 já adota idempotência via UUID; o caminho da SOP foi confirmado na raiz do repositório (`SOP_EdTech_Guidelines.md`).

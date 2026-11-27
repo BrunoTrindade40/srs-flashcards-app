@@ -2,7 +2,8 @@
 # Documento: Escopo de Evolução Acadêmica e Produto (Fases 2 e 3)
 Área: Planejamento de Escala e Evolução do Produto
 Data de geração: 2026-09-16
-Status: Rascunho
+Última revisão: 2026-11-27
+Status: Consolidado (Stand By — Fases 2 e 3)
 Fontes utilizadas: Levantamento de Requisitos, Documento 02_Especificação do MVP
 ---
 
@@ -29,7 +30,7 @@ Fontes utilizadas: Levantamento de Requisitos, Documento 02_Especificação do M
 
 ### Requisitos Funcionais e Não Funcionais
 
-- **RF07 - Integração a APIs de Mensageria:** Envio automatizado via WhatsApp ou Telegram de hiperlinks que compõem pílulas de estudo ativas, utilizando a mesma base agendadora do `@nestjs/schedule` instaurada na Fase 1.
+- **RF07 - Integração a APIs de Mensageria:** Envio automatizado via WhatsApp ou Telegram de hiperlinks que compõem pílulas de estudo ativas, utilizando a base agendadora `@nestjs/schedule` (instalada como dependência de fundação no backend e ativada na Fase 2 para `RN04`).
 - **RF08 - Módulo de Marketplace:** Criação do ecossistema para intercâmbio/compra de Decks profissionais.
 - **RF13 - Geração Automatizada de Conteúdo:** Otimização dos processos de elaboração de cartões usando LLMs em arquivos brutos injetados e transformados na lógica atômica.
 - **RF14 - Portabilidade Direcionada de Dados:** Liberação garantida em JSON/CSV de textos nativos das Frentes e Versos para todo arranjo "Autoral". Em composições sob DRM (adquiridas comercialmente no Marketplace), as métricas são exportadas unicamente sem o repasse da PI, validadas pelo tracking assinalado no campo `lastDataExportAt` mapeado na tabela de controle de usuários.
