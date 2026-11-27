@@ -1,5 +1,9 @@
 import { Field, ID, InputType, Int, ObjectType } from '@nestjs/graphql';
 import { IsInt, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
+import {
+  ROLLOVER_TIME_REGEX,
+  USER_SETTINGS_LIMITS,
+} from '../../common/constants/domain.constants';
 
 @ObjectType()
 export class User {
@@ -55,15 +59,16 @@ export class UpdateUserSettingsInput {
   @Field(() => Int, { nullable: true })
   @IsOptional()
   @IsInt()
-  @Min(1)
-  @Max(100)
+  // RN01 / §36: limites sincronizados com o validador do frontend (`0` pausa cartões novos)
+  @Min(USER_SETTINGS_LIMITS.DAILY_NEW_MIN)
+  @Max(USER_SETTINGS_LIMITS.DAILY_NEW_MAX)
   dailyNewCardLimit?: number;
 
   @Field(() => Int, { nullable: true })
   @IsOptional()
   @IsInt()
-  @Min(10)
-  @Max(1000)
+  @Min(USER_SETTINGS_LIMITS.MAX_REVIEWS_MIN)
+  @Max(USER_SETTINGS_LIMITS.MAX_REVIEWS_MAX)
   maxDailyReviews?: number;
 
   @Field(() => String, { nullable: true })
@@ -75,6 +80,6 @@ export class UpdateUserSettingsInput {
   @Field(() => String, { nullable: true })
   @IsOptional()
   @IsString()
-  @Matches(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/, { message: 'Formato inválido. Use HH:mm' })
+  @Matches(ROLLOVER_TIME_REGEX, { message: 'Formato inválido. Use HH:mm' })
   dailyRolloverTime?: string;
 }

@@ -17,6 +17,7 @@ const documents = {
     "\n  query GetDeckDetails($id: ID!) {\n    deck(id: $id) {\n      id\n      title\n      description\n      sourceLanguage\n      targetLanguage\n      isArchived\n      dueCardsCount\n      flashcards {\n        id\n        frontContent\n        backContent\n        sourceContext\n        aiModelSource\n        isEditedAfterAi\n        state\n      }\n    }\n  }\n": types.GetDeckDetailsDocument,
     "\n  mutation CreateDeck($data: CreateDeckInput!) {\n    createDeck(data: $data) {\n      id\n      title\n      description\n      sourceLanguage\n      targetLanguage\n      isArchived\n      dueCardsCount\n      _count {\n        flashcards\n      }\n    }\n  }\n": types.CreateDeckDocument,
     "\n  mutation UpdateDeck($data: UpdateDeckInput!) {\n    updateDeck(data: $data) {\n      id\n      title\n      description\n      sourceLanguage\n      targetLanguage\n      isArchived\n    }\n  }\n": types.UpdateDeckDocument,
+    "\n  mutation ToggleDeckArchive($id: ID!) {\n    toggleDeckArchive(id: $id) {\n      id\n      title\n      description\n      sourceLanguage\n      targetLanguage\n      isArchived\n      dueCardsCount\n    }\n  }\n": types.ToggleDeckArchiveDocument,
     "\n  mutation DeleteDeck($id: ID!) {\n    removeDeck(id: $id)\n  }\n": types.DeleteDeckDocument,
     "\n  mutation CreateFlashcard($data: CreateFlashcardInput!) {\n    createFlashcard(data: $data) {\n      id\n      frontContent\n      backContent\n      sourceContext\n      imageUrl\n      audioUrl\n      aiModelSource\n      isEditedAfterAi\n      state\n    }\n  }\n": types.CreateFlashcardDocument,
     "\n  mutation UpdateFlashcard($data: UpdateFlashcardInput!) {\n    updateFlashcard(data: $data) {\n      id\n      frontContent\n      backContent\n      sourceContext\n      imageUrl\n      audioUrl\n      aiModelSource\n      isEditedAfterAi\n      state\n    }\n  }\n": types.UpdateFlashcardDocument,
@@ -58,6 +59,10 @@ export function graphql(source: "\n  mutation CreateDeck($data: CreateDeckInput!
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation UpdateDeck($data: UpdateDeckInput!) {\n    updateDeck(data: $data) {\n      id\n      title\n      description\n      sourceLanguage\n      targetLanguage\n      isArchived\n    }\n  }\n"): (typeof documents)["\n  mutation UpdateDeck($data: UpdateDeckInput!) {\n    updateDeck(data: $data) {\n      id\n      title\n      description\n      sourceLanguage\n      targetLanguage\n      isArchived\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ToggleDeckArchive($id: ID!) {\n    toggleDeckArchive(id: $id) {\n      id\n      title\n      description\n      sourceLanguage\n      targetLanguage\n      isArchived\n      dueCardsCount\n    }\n  }\n"): (typeof documents)["\n  mutation ToggleDeckArchive($id: ID!) {\n    toggleDeckArchive(id: $id) {\n      id\n      title\n      description\n      sourceLanguage\n      targetLanguage\n      isArchived\n      dueCardsCount\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

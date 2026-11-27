@@ -11,7 +11,7 @@ describe('DeckService — Cálculo de dueCardsCount em lote (SSOT / RN01 / RN06 
   const rolloverThreshold = new Date('2026-11-28T06:59:59.999Z');
 
   let mockPrisma: {
-    deck: { findMany: jest.Mock; findFirst: jest.Mock };
+    deck: { findMany: jest.Mock; findFirst: jest.Mock; update: jest.Mock };
     user: { findUnique: jest.Mock };
     reviewLog: { groupBy: jest.Mock };
     flashcard: { groupBy: jest.Mock };
@@ -34,6 +34,7 @@ describe('DeckService — Cálculo de dueCardsCount em lote (SSOT / RN01 / RN06 
           flashcards: [],
           _count: { flashcards: 0 },
         }),
+        update: jest.fn(),
       },
       user: {
         findUnique: jest.fn().mockResolvedValue({
@@ -165,5 +166,117 @@ describe('DeckService — Cálculo de dueCardsCount em lote (SSOT / RN01 / RN06 
       'Europe/Lisbon',
       '03:30',
     );
+  });
+
+  it('deve incluir baralhos arquivados do criador em findMyDecks com dueCardsCount=0 e filtrar grupo apenas nos ativos (RF02)', async () => {
+    mockPrisma.deck.findMany.mockResolvedValueOnce([
+      {
+        id: deckId1,
+        title: 'Baralho Ativo',
+        isArchived: false,
+        _count: { flashcards: 2 },
+      },
+      {
+        id: deckId2,
+        title: 'Baralho Arquivado',
+        isArchived: true,
+        _count: { flashcards: 5 },
+      },
+    ]);
+    mockPrisma.flashcard.groupBy
+      .mockResolvedValueOnce([{ deckId: deckId1, _count: { _all: 2 } }])
+      .mockResolvedValueOnce([]);
+
+    const decks = await service.findMyDecks(userId);
+
+    expect(decks).toHaveLength(2);
+    expect(decks[0]?.dueCardsCount).toBe(2);
+    expect(decks[1]?.dueCardsCount).toBe(0);
+
+    const findManyCalls = mockPrisma.deck.findMany.mock.calls as unknown[][];
+    const findManyArgs = findManyCalls[0]?.[0] as {
+      where: { OR: Array<{ creatorId?: string; isArchived?: boolean }> };
+    };
+    expect(findManyArgs.where.OR).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ creatorId: userId }),
+        expect.objectContaining({ isArchived: false }),
+      ]),
+    );
+
+    const groupByCalls = mockPrisma.flashcard.groupBy.mock.calls as unknown[][];
+    const firstGroupByArgs = groupByCalls[0]?.[0] as {
+      where: { deckId: { in: string[] } };
+    };
+    expect(firstGroupByArgs.where.deckId.in).toEqual([deckId1]);
+  });
+
+  it('deve permitir ao criador abrir baralho arquivado em findById com dueCardsCount=0 e limite defensivo take=1000 (RF02 / RNF04)', async () => {
+    mockPrisma.deck.findFirst.mockResolvedValueOnce({
+      id: deckId1,
+      title: 'Baralho Arquivado',
+      isArchived: true,
+      creatorId: userId,
+      flashcards: [],
+      _count: { flashcards: 0 },
+    });
+
+    const deck = await service.findById(deckId1, userId);
+
+    expect(deck.isArchived).toBe(true);
+    expect(deck.dueCardsCount).toBe(0);
+    expect(mockPrisma.flashcard.groupBy).not.toHaveBeenCalled();
+
+    const findFirstCalls = mockPrisma.deck.findFirst.mock.calls as unknown[][];
+    const findFirstArgs = findFirstCalls[0]?.[0] as {
+      where: { OR: Array<{ creatorId?: string; isArchived?: boolean }> };
+      include: { flashcards: { take: number } };
+    };
+    expect(findFirstArgs.where.OR).toEqual(
+      expect.arrayContaining([
+        { creatorId: userId },
+        expect.objectContaining({ isArchived: false }),
+      ]),
+    );
+    expect(findFirstArgs.include.flashcards.take).toBe(1000);
+  });
+
+  it('deve alternar isArchived em toggleArchive zerando dueCardsCount ao arquivar e recalculando ao desarquivar (RF02)', async () => {
+    // 1. Arquivar (false -> true)
+    mockPrisma.deck.findFirst.mockResolvedValueOnce({
+      id: deckId1,
+      creatorId: userId,
+      isArchived: false,
+    });
+    mockPrisma.deck.update.mockResolvedValueOnce({
+      id: deckId1,
+      creatorId: userId,
+      isArchived: true,
+      _count: { flashcards: 3 },
+    });
+
+    const archivedDeck = await service.toggleArchive(deckId1, userId);
+    expect(archivedDeck.isArchived).toBe(true);
+    expect(archivedDeck.dueCardsCount).toBe(0);
+
+    // 2. Desarquivar (true -> false)
+    mockPrisma.deck.findFirst.mockResolvedValueOnce({
+      id: deckId1,
+      creatorId: userId,
+      isArchived: true,
+    });
+    mockPrisma.deck.update.mockResolvedValueOnce({
+      id: deckId1,
+      creatorId: userId,
+      isArchived: false,
+      _count: { flashcards: 3 },
+    });
+    mockPrisma.flashcard.groupBy
+      .mockResolvedValueOnce([{ deckId: deckId1, _count: { _all: 2 } }])
+      .mockResolvedValueOnce([]);
+
+    const unarchivedDeck = await service.toggleArchive(deckId1, userId);
+    expect(unarchivedDeck.isArchived).toBe(false);
+    expect(unarchivedDeck.dueCardsCount).toBe(2);
   });
 });

@@ -7,12 +7,15 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { createClient } from '@supabase/supabase-js';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   LGPD_ANONYMIZED_CONTENT,
   LGPD_ANONYMIZED_EMAIL_DOMAIN,
   LGPD_TRANSACTION_TIMEOUT_MS,
 } from '../common/constants/domain.constants';
+import { UpdateUserSettingsInput } from './models/user.model';
 import { UserService } from './user.service';
 
 // Mock global do SDK Supabase para impedir chamadas HTTP reais nos testes unitários
@@ -437,5 +440,40 @@ describe('UserService — Sincronização de Usuário (upsertUserByAuthId)', () 
       service.upsertUserByAuthId(authId, email, name),
     ).rejects.toBe(p2002Error);
     expect(mockPrisma.user.findUnique).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('UpdateUserSettingsInput — Validação de limites cognitivos (RN01 / §36)', () => {
+  it('deve aceitar dailyNewCardLimit=0..500, maxDailyReviews=10..2000 e dailyRolloverTime HH:mm', async () => {
+    const minValid = plainToInstance(UpdateUserSettingsInput, {
+      dailyNewCardLimit: 0,
+      maxDailyReviews: 10,
+      timezone: 'America/Sao_Paulo',
+      dailyRolloverTime: '03:30',
+    });
+    const maxValid = plainToInstance(UpdateUserSettingsInput, {
+      dailyNewCardLimit: 500,
+      maxDailyReviews: 2000,
+      dailyRolloverTime: '23:59',
+    });
+
+    await expect(validate(minValid)).resolves.toHaveLength(0);
+    await expect(validate(maxValid)).resolves.toHaveLength(0);
+  });
+
+  it('deve rejeitar valores fora da faixa unificada com o frontend ou horário inválido', async () => {
+    const invalidInputs = [
+      { dailyNewCardLimit: -1 },
+      { dailyNewCardLimit: 501 },
+      { maxDailyReviews: 9 },
+      { maxDailyReviews: 2001 },
+      { dailyRolloverTime: '25:00' },
+    ];
+
+    for (const payload of invalidInputs) {
+      const dto = plainToInstance(UpdateUserSettingsInput, payload);
+      const errors = await validate(dto);
+      expect(errors.length).toBeGreaterThan(0);
+    }
   });
 });

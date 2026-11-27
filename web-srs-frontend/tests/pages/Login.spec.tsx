@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -148,5 +148,42 @@ describe("Integração da Rota: Login e Recuperação de Senha (RF16)", () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Nova Senha")).toBeInTheDocument();
     expect(screen.getByLabelText("Confirmar Nova Senha")).toBeInTheDocument();
+  });
+
+  it("deve bloquear envio com senha ausente no LOGIN e e-mail ausente no FORGOT_PASSWORD", async () => {
+    const user = userEvent.setup();
+    renderLogin();
+
+    await user.type(screen.getByLabelText("E-mail"), "aluno@uvv.br");
+    const loginForm = screen.getByRole("button", { name: "Entrar" }).closest("form");
+    expect(loginForm).not.toBeNull();
+    if (loginForm) {
+      fireEvent.submit(loginForm);
+    }
+
+    expect(
+      screen.getByText("A senha deve ter no mínimo 6 caracteres."),
+    ).toBeInTheDocument();
+    expect(mockSignInWithPassword).not.toHaveBeenCalled();
+
+    await user.click(
+      screen.getByRole("button", { name: "Esqueci minha senha" }),
+    );
+    await user.clear(screen.getByLabelText("E-mail"));
+
+    const forgotForm = screen
+      .getByRole("button", { name: "Enviar Link" })
+      .closest("form");
+    expect(forgotForm).not.toBeNull();
+    if (forgotForm) {
+      fireEvent.submit(forgotForm);
+    }
+
+    expect(
+      screen.getByText(
+        "Informe seu e-mail para receber o link de recuperação.",
+      ),
+    ).toBeInTheDocument();
+    expect(mockResetPasswordForEmail).not.toHaveBeenCalled();
   });
 });

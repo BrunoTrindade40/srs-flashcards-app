@@ -4,7 +4,7 @@ import type { Reference } from "@apollo/client/core";
 import {
   DELETE_DECK,
   GET_DECK_DETAILS,
-  UPDATE_DECK,
+  TOGGLE_DECK_ARCHIVE,
 } from "../lib/graphql/deck";
 import { REMOVE_FLASHCARD, UPDATE_FLASHCARD } from "../lib/graphql/flashcard";
 import { useToast } from "./useToast";
@@ -64,7 +64,7 @@ export function useDeckDetails(deckId: string | null) {
   const [removeFlashcard] = useMutation(REMOVE_FLASHCARD);
   const [updateFlashcard] = useMutation(UPDATE_FLASHCARD);
   const [deleteDeck, { loading: deletingDeck }] = useMutation(DELETE_DECK);
-  const [updateDeck] = useMutation(UPDATE_DECK);
+  const [toggleDeckArchive] = useMutation(TOGGLE_DECK_ARCHIVE);
 
   // Extração Primitiva para proteção de referência (Regra 14)
   const isArchived = deck?.isArchived ?? false;
@@ -72,17 +72,18 @@ export function useDeckDetails(deckId: string | null) {
   const deckDescription = deck?.description ?? null;
   const deckSourceLanguage = deck?.sourceLanguage ?? null;
   const deckTargetLanguage = deck?.targetLanguage ?? null;
+  const deckDueCardsCount = deck?.dueCardsCount ?? 0;
 
   const handleToggleArchive = useCallback(async (): Promise<boolean> => {
     if (!deckId) return false;
     try {
-      await updateDeck({
-        variables: {
-          data: { id: deckId, isArchived: !isArchived },
-        },
+      // RF02: utiliza a mutation dedicada `toggleDeckArchive`, que recalcula `dueCardsCount`
+      // no backend e não depende do filtro `isArchived: false`.
+      await toggleDeckArchive({
+        variables: { id: deckId },
         optimisticResponse: {
           __typename: "Mutation",
-          updateDeck: {
+          toggleDeckArchive: {
             __typename: "Deck",
             id: deckId,
             title: deckTitle,
@@ -90,6 +91,7 @@ export function useDeckDetails(deckId: string | null) {
             sourceLanguage: deckSourceLanguage,
             targetLanguage: deckTargetLanguage,
             isArchived: !isArchived,
+            dueCardsCount: !isArchived ? 0 : deckDueCardsCount,
           },
         },
       });
@@ -113,7 +115,8 @@ export function useDeckDetails(deckId: string | null) {
     deckDescription,
     deckSourceLanguage,
     deckTargetLanguage,
-    updateDeck,
+    deckDueCardsCount,
+    toggleDeckArchive,
     showToast,
   ]);
 

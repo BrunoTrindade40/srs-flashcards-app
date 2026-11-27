@@ -46,7 +46,8 @@ export const SettingsForm: React.FC<SettingsFormProps> = ({
       return;
     }
 
-    // Execução Otimista (0ms delay perceptível)
+    // Execução Otimista (0ms delay perceptível); refetchQueries recalcula
+    // `dueCardsCount` em background no SSOT após alteração de metas ou rollover (RN01 / RN06).
     updateSettings({
       variables: {
         data: {
@@ -67,6 +68,7 @@ export const SettingsForm: React.FC<SettingsFormProps> = ({
           dailyRolloverTime,
         },
       },
+      refetchQueries: ["GetMyDecks", "GetDeckDetails"],
     }).catch((err: unknown) => {
       // Regra 16: Fallback de UI Otimista Falha interceptado via bloco de promessa
       if (err instanceof Error) {

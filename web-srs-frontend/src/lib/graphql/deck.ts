@@ -70,6 +70,20 @@ export const UPDATE_DECK = graphql(`
   }
 `);
 
+export const TOGGLE_DECK_ARCHIVE = graphql(`
+  mutation ToggleDeckArchive($id: ID!) {
+    toggleDeckArchive(id: $id) {
+      id
+      title
+      description
+      sourceLanguage
+      targetLanguage
+      isArchived
+      dueCardsCount
+    }
+  }
+`);
+
 export const DELETE_DECK = graphql(`
   mutation DeleteDeck($id: ID!) {
     removeDeck(id: $id)

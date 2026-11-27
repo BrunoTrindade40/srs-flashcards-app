@@ -1,6 +1,8 @@
 // src/domain/validators.ts
 // Centraliza as regras de negócio de formulários, permitindo testabilidade sem onerar o React.
 
+import type { AuthMode } from "./auth";
+
 export const validateDeckInput = (title: string, description: string): string | null => {
   const safeTitle = title.trim();
   if (!safeTitle) return "O Título do Baralho é obrigatório.";
@@ -58,8 +60,54 @@ export const validatePasswordResetInput = (
   return null;
 };
 
+// SSOT: Validação contextual para os 4 fluxos da tela de autenticação (RF01 / RF16),
+// impedindo submissão sem senha no Login/Cadastro sem quebrar a atualização parcial em Ajustes.
+export const validateAuthFormInput = (
+  mode: AuthMode,
+  email: string,
+  password: string,
+  confirmPassword: string,
+): string | null => {
+  if (mode === "RESET_PASSWORD") {
+    return validatePasswordResetInput(password, confirmPassword);
+  }
+
+  const safeEmail = email.trim();
+  const safePassword = password.trim();
+
+  if (mode === "FORGOT_PASSWORD") {
+    if (!safeEmail) {
+      return "Informe seu e-mail para receber o link de recuperação.";
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(safeEmail)) {
+      return "Forneça um endereço de e-mail válido.";
+    }
+    return null;
+  }
+
+  if (!safeEmail) {
+    return "O endereço de e-mail é obrigatório.";
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(safeEmail)) {
+    return "Forneça um endereço de e-mail válido.";
+  }
+  if (safePassword.length < 6) {
+    return "A senha deve ter no mínimo 6 caracteres.";
+  }
+
+  return null;
+};
+
 // SSOT: Formato HH:mm compartilhado com UpdateUserSettingsInput no Backend (RN06)
 export const ROLLOVER_TIME_REGEX = /^([0-1]?[0-9]|2[0-3]):([0-5][0-9])$/;
+
+// SSOT: Limites cognitivos diários sincronizados com `USER_SETTINGS_LIMITS` no Backend (RN01 / §36)
+export const USER_SETTINGS_LIMITS = {
+  DAILY_NEW_MIN: 0,
+  DAILY_NEW_MAX: 500,
+  MAX_REVIEWS_MIN: 10,
+  MAX_REVIEWS_MAX: 2000,
+} as const;
 
 // SSOT: Regras de contenção matemática para metas cognitivas e limites de estudo
 export const validateSettingsInput = (
@@ -70,13 +118,17 @@ export const validateSettingsInput = (
 ): string | null => {
   if (
     isNaN(dailyNewCardLimit) ||
-    dailyNewCardLimit < 0 ||
-    dailyNewCardLimit > 500
+    dailyNewCardLimit < USER_SETTINGS_LIMITS.DAILY_NEW_MIN ||
+    dailyNewCardLimit > USER_SETTINGS_LIMITS.DAILY_NEW_MAX
   ) {
-    return "O limite de novos cartões deve estar entre 0 e 500.";
+    return `O limite de novos cartões deve estar entre ${USER_SETTINGS_LIMITS.DAILY_NEW_MIN} e ${USER_SETTINGS_LIMITS.DAILY_NEW_MAX}.`;
   }
-  if (isNaN(maxDailyReviews) || maxDailyReviews < 10 || maxDailyReviews > 2000) {
-    return "O limite máximo de revisões deve estar entre 10 e 2000.";
+  if (
+    isNaN(maxDailyReviews) ||
+    maxDailyReviews < USER_SETTINGS_LIMITS.MAX_REVIEWS_MIN ||
+    maxDailyReviews > USER_SETTINGS_LIMITS.MAX_REVIEWS_MAX
+  ) {
+    return `O limite máximo de revisões deve estar entre ${USER_SETTINGS_LIMITS.MAX_REVIEWS_MIN} e ${USER_SETTINGS_LIMITS.MAX_REVIEWS_MAX}.`;
   }
   const safeRollover = dailyRolloverTime.trim();
   if (!safeRollover) {

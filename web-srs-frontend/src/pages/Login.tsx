@@ -3,10 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { AuthForm } from "../components/AuthForm";
 import { isRecoveryUrl, type AuthMode } from "../domain/auth";
 // 1. Importação obrigatória da Fonte Única da Verdade (SSOT — Base Canônica §36)
-import {
-  validateCredentialsInput,
-  validatePasswordResetInput,
-} from "../domain/validators";
+import { validateAuthFormInput } from "../domain/validators";
 import { useToast } from "../hooks/useToast";
 import { supabase } from "../lib/supabaseClient";
 
@@ -62,7 +59,7 @@ export const Login: React.FC = () => {
 
   const handleSignIn = async (): Promise<boolean> => {
     const { error } = await supabase.auth.signInWithPassword({
-      email,
+      email: email.trim(),
       password,
     });
     if (error) throw error;
@@ -70,7 +67,10 @@ export const Login: React.FC = () => {
   };
 
   const handleSignUp = async (): Promise<boolean> => {
-    const { error } = await supabase.auth.signUp({ email, password });
+    const { error } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+    });
     if (error) throw error;
     setSuccessMsg(
       "Conta criada com sucesso! Verifique seu e-mail para confirmação.",
@@ -109,13 +109,12 @@ export const Login: React.FC = () => {
     resetFeedback();
 
     // Delegação Estrita de Domínio (Early-Fail — Base Canônica §36)
-    const validationError =
-      mode === "RESET_PASSWORD"
-        ? validatePasswordResetInput(password, confirmPassword)
-        : validateCredentialsInput(
-            email,
-            mode === "FORGOT_PASSWORD" ? "" : password,
-          );
+    const validationError = validateAuthFormInput(
+      mode,
+      email,
+      password,
+      confirmPassword,
+    );
 
     // Aborta localmente sem onerar a rede se o input for inválido
     if (validationError) {

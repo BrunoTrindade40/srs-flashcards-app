@@ -21,13 +21,28 @@ export class DeckService {
   async findMyDecks(userId: string) {
     const decks = await this.prisma.deck.findMany({
       where: {
-        isArchived: false,
-        enrollments: {
-          some: {
-            userId: userId,
-            status: 'ACTIVE',
+        OR: [
+          {
+            // RF02: o criador visualiza seus baralhos ativos e arquivados para poder gerenciá-los/desarquivá-los
+            creatorId: userId,
+            enrollments: {
+              some: {
+                userId: userId,
+                status: ENROLLMENT_STATUS.ACTIVE,
+              },
+            },
           },
-        },
+          {
+            // Baralhos de terceiros (futura Fase 3) permanecem visíveis apenas enquanto ativos
+            isArchived: false,
+            enrollments: {
+              some: {
+                userId: userId,
+                status: ENROLLMENT_STATUS.ACTIVE,
+              },
+            },
+          },
+        ],
       },
       include: {
         _count: {
@@ -39,14 +54,15 @@ export class DeckService {
       orderBy: { updatedAt: 'desc' },
     });
 
-    const dueCounts = await this.computeDueCountsByDeck(
-      userId,
-      decks.map((deck) => deck.id),
-    );
+    // Calcula fila do dia apenas para baralhos ativos; baralhos arquivados sempre têm 0 cartões elegíveis
+    const activeDeckIds = decks
+      .filter((deck) => !deck.isArchived)
+      .map((deck) => deck.id);
+    const dueCounts = await this.computeDueCountsByDeck(userId, activeDeckIds);
 
     return decks.map((deck) => ({
       ...deck,
-      dueCardsCount: dueCounts.get(deck.id) ?? 0,
+      dueCardsCount: deck.isArchived ? 0 : (dueCounts.get(deck.id) ?? 0),
     }));
   }
 
@@ -54,17 +70,28 @@ export class DeckService {
     const deck = await this.prisma.deck.findFirst({
       where: {
         id,
-        isArchived: false,
         OR: [
+          // RF02: permite ao criador abrir baralhos arquivados para gerenciar/desarquivar
           { creatorId: userId },
-          { enrollments: { some: { userId, status: 'ACTIVE' } } },
-          { isPublic: true },
+          {
+            isArchived: false,
+            OR: [
+              {
+                enrollments: {
+                  some: { userId, status: ENROLLMENT_STATUS.ACTIVE },
+                },
+              },
+              { isPublic: true },
+            ],
+          },
         ],
       },
       include: {
         flashcards: {
           where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
           orderBy: { createdAt: 'desc' },
+          // RNF04 (Opção A): limite defensivo alinhado a FlashcardService.getFlashcardsByDeck
+          take: 1000,
         },
         _count: {
           select: {
@@ -80,10 +107,12 @@ export class DeckService {
       );
     }
 
-    const dueCounts = await this.computeDueCountsByDeck(userId, [deck.id]);
+    const dueCounts = deck.isArchived
+      ? new Map<string, number>()
+      : await this.computeDueCountsByDeck(userId, [deck.id]);
     return {
       ...deck,
-      dueCardsCount: dueCounts.get(deck.id) ?? 0,
+      dueCardsCount: deck.isArchived ? 0 : (dueCounts.get(deck.id) ?? 0),
     };
   }
 

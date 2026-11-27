@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "../../src/context/ToastProvider";
-import { GET_DECK_DETAILS } from "../../src/lib/graphql/deck";
+import { GET_DECK_DETAILS, TOGGLE_DECK_ARCHIVE } from "../../src/lib/graphql/deck";
 import {
   CREATE_FLASHCARD,
   REMOVE_FLASHCARD,
@@ -84,6 +84,40 @@ const buildMocks = () => [
       },
     },
   },
+  {
+    request: { query: TOGGLE_DECK_ARCHIVE, variables: { id: DECK_ID } },
+    result: {
+      data: {
+        toggleDeckArchive: {
+          __typename: "Deck" as const,
+          id: DECK_ID,
+          title: "Inglês Técnico",
+          description: "Terminologias de TI",
+          sourceLanguage: "pt-BR",
+          targetLanguage: "en-US",
+          isArchived: true,
+          dueCardsCount: 0,
+        },
+      },
+    },
+  },
+  {
+    request: { query: TOGGLE_DECK_ARCHIVE, variables: { id: DECK_ID } },
+    result: {
+      data: {
+        toggleDeckArchive: {
+          __typename: "Deck" as const,
+          id: DECK_ID,
+          title: "Inglês Técnico",
+          description: "Terminologias de TI",
+          sourceLanguage: "pt-BR",
+          targetLanguage: "en-US",
+          isArchived: false,
+          dueCardsCount: 1,
+        },
+      },
+    },
+  },
 ];
 
 describe("Integração da Rota: DeckDetails e Mutações", () => {
@@ -117,7 +151,11 @@ describe("Integração da Rota: DeckDetails e Mutações", () => {
     });
 
     return render(
-      <MockedProvider mocks={buildMocks()} cache={testCache}>
+      <MockedProvider
+        mocks={buildMocks()}
+        cache={testCache}
+        defaultOptions={{}}
+      >
         <ToastProvider>
           <MemoryRouter initialEntries={[`/deck/${DECK_ID}`]}>
             <Routes>
@@ -186,6 +224,35 @@ describe("Integração da Rota: DeckDetails e Mutações", () => {
 
     await waitFor(() => {
       expect(screen.queryByText("Database")).not.toBeInTheDocument();
+    });
+  });
+
+  it("deve arquivar e desarquivar o baralho via toggleDeckArchive atualizando o botão de estudo", async () => {
+    renderComponent();
+    await screen.findByText("Inglês Técnico");
+
+    fireEvent.click(screen.getByRole("button", { name: "Arquivar" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Arquivado")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Desarquivar" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Você está em dia" }),
+      ).toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Desarquivar" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Arquivado")).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Arquivar" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Iniciar Estudo (1)" }),
+      ).toBeEnabled();
     });
   });
 });
