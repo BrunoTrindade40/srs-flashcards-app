@@ -32,14 +32,16 @@ export function useStudyKeyboard({
       // Extração com Fallback vs Optional Chaining direto da Referência
       const { showAnswer, onShowAnswer, onRate, onExit, disabled } = stateRef.current;
 
-      // Padrão Bouncer (Guard Clause): Aborta imediatamente se estiver bloqueado
-      if (disabled) return;
-
+      // UI04 / Acessibilidade: ESC deve encerrar a sessão em qualquer estado da tela,
+      // inclusive na tela "Você está em dia!" quando `disabled` bloqueia ações de cartão.
       if (e.key === "Escape") {
         e.preventDefault();
         if (onExit) onExit();
         return;
       }
+
+      // Padrão Bouncer (Guard Clause): bloqueia atalhos de cartão quando não há cartão ativo
+      if (disabled) return;
 
       // Suporte simultâneo para Espaço e Enter
       if (e.key === " " || e.code === "Space" || e.key === "Enter") {

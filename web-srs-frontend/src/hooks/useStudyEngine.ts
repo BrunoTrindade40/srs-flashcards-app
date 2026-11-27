@@ -3,7 +3,6 @@ import {
   useMutation,
   useQuery,
   useSuspenseQuery,
-  useApolloClient,
 } from "@apollo/client/react";
 import { useNavigate } from "react-router-dom";
 import type { ApolloCache, Reference } from "@apollo/client/core";
@@ -21,13 +20,64 @@ const MAX_REENQUEUES_PER_CARD = 3;
 const isStillLearning = (state: CardState | null): boolean =>
   state === "LEARNING" || state === "RELEARNING";
 
+/**
+ * Prevê o estado FSRS-6 resultante para Optimistic UI (UI04 — Zero-Latency),
+ * alinhado aos passos curtos do ts-fsrs (`enable_short_term: true`):
+ * - Rating 1 (Errei) ou 2 (Difícil) -> permanece em aprendizagem (`LEARNING`/`RELEARNING`).
+ * - Rating 4 (Fácil) -> gradua imediatamente para `REVIEW`.
+ * - Rating 3 (Bom):
+ *   * Se o cartão ainda é `NEW`, avança para `LEARNING` (step 1) e volta ao fim da fila (Learn Ahead),
+ *     impedindo que a tela "Você está em dia!" pisque e o card reapareça 1s depois.
+ *   * Se já está em `LEARNING`, `RELEARNING` ou `REVIEW`, tende a graduar/seguir em `REVIEW`.
+ */
+const predictOptimisticState = (
+  currentState: CardState | null,
+  rating: number,
+): CardState => {
+  if (rating <= 2) {
+    return currentState === "REVIEW" || currentState === "RELEARNING"
+      ? "RELEARNING"
+      : "LEARNING";
+  }
+  if (rating === 3 && (currentState === "NEW" || currentState === null)) {
+    return "LEARNING";
+  }
+  return "REVIEW";
+};
+
+/**
+ * Atualiza a fila intra-sessão e sincroniza o estado do cartão no InMemoryCache.
+ * Por que esta função é pura (sem mutar `Map`s de contagem)?
+ * Porque o `update` do Apollo Client é invocado duas vezes por mutation com
+ * `optimisticResponse` (camada otimista e resposta real); mutar contadores aqui dentro
+ * duplicaria a contagem de re-enfileiramentos permitidos.
+ */
 const updateSessionQueue = (
-  // 1. Correção Definitiva [Base Canônica §4]: ApolloCache na v4.2.7 não recebe parâmetro genérico.
   cache: ApolloCache,
   reviewedId: string,
-  shouldReenqueue: boolean,
-  reenqueueCounts: Map<string, number>,
+  resultingState: CardState | null,
+  canReenqueue: boolean,
 ): void => {
+  // Mantém o estado cognitivo do cartão sincronizado no cache do Apollo Client,
+  // garantindo que na próxima aparição intra-sessão o Optimistic UI saiba que o cartão
+  // já saiu de `NEW` para `LEARNING`/`RELEARNING`.
+  if (resultingState) {
+    const flashcardCacheId = cache.identify({
+      __typename: "Flashcard",
+      id: reviewedId,
+    });
+    if (flashcardCacheId) {
+      cache.modify({
+        id: flashcardCacheId,
+        fields: {
+          state: () => resultingState,
+        },
+      });
+    }
+  }
+
+  const shouldReenqueue = isStillLearning(resultingState) && canReenqueue;
+
   cache.modify({
     fields: {
       // 2. Correção Definitiva [Base Canônica §2, §4]: Chave literal estática 'dueFlashcards'
@@ -41,11 +91,6 @@ const updateSessionQueue = (
         );
 
         if (!shouldReenqueue || !reviewedRef) return withoutReviewed;
-
-        const count = reenqueueCounts.get(reviewedId) ?? 0;
-        if (count >= MAX_REENQUEUES_PER_CARD) return withoutReviewed;
-
-        reenqueueCounts.set(reviewedId, count + 1);
         return [...withoutReviewed, reviewedRef];
       },
     },
@@ -55,8 +100,6 @@ const updateSessionQueue = (
 export const useStudyEngine = (deckId: string | null) => {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const client = useApolloClient();
-  const apolloCache = client.cache;
 
   const { data } = useSuspenseQuery(GET_DUE_FLASHCARDS, {
     variables: { deckId: deckId ?? "" },
@@ -97,9 +140,6 @@ export const useStudyEngine = (deckId: string | null) => {
   const startTimeRef = useRef<number>(0);
   const reenqueueCountsRef = useRef<Map<string, number>>(new Map());
 
-  // RN14: Rastreio intra-sessão para a Fase de Codificação de cartões Novos
-  const encodedNewCardsRef = useRef<Set<string>>(new Set());
-
   const [submitReviewMutation] = useMutation(SUBMIT_REVIEW);
 
   // 3. Extração de primitivos estáveis [Base Canônica §10, §14]
@@ -115,7 +155,6 @@ export const useStudyEngine = (deckId: string | null) => {
 
   useEffect(() => {
     reenqueueCountsRef.current.clear();
-    encodedNewCardsRef.current.clear();
   }, [deckId]);
 
   const handleShowAnswer = useCallback(() => {
@@ -128,24 +167,9 @@ export const useStudyEngine = (deckId: string | null) => {
     async (rating: number) => {
       if (!currentCardId || !deckId) return;
 
-      // RN14: Cartão Novo na 1ª exposição da sessão vai para o final da fila
-      // independentemente do Rating escolhido, sem acionar o FSRS-6 no Backend.
-      const isCardNew = currentCardState === "NEW" || currentCardState === null;
-      const hasBeenEncoded = encodedNewCardsRef.current.has(currentCardId);
-
-      if (isCardNew && !hasBeenEncoded) {
-        encodedNewCardsRef.current.add(currentCardId);
-        setIsFlipped(false);
-        startTimeRef.current = performance.now();
-
-        updateSessionQueue(
-          apolloCache,
-          currentCardId,
-          true,
-          reenqueueCountsRef.current,
-        );
-        return;
-      }
+      const currentReenqueueCount =
+        reenqueueCountsRef.current.get(currentCardId) ?? 0;
+      const canReenqueue = currentReenqueueCount < MAX_REENQUEUES_PER_CARD;
 
       const rawDurationMs =
         startTimeRef.current > 0
@@ -166,25 +190,34 @@ export const useStudyEngine = (deckId: string | null) => {
             __typename: "Mutation",
             submitReview: {
               __typename: "ReviewResult",
-              state: rating <= 2 ? "LEARNING" : "REVIEW",
+              state: predictOptimisticState(currentCardState, rating),
             },
           },
           update(cache, { data }) {
             const resultingState = data?.submitReview?.state ?? null;
-            const shouldReenqueue = isStillLearning(resultingState);
-
             updateSessionQueue(
               cache,
               currentCardId,
-              shouldReenqueue,
-              reenqueueCountsRef.current,
+              resultingState,
+              canReenqueue,
             );
           },
         });
 
+        const finalState = result.data?.submitReview?.state ?? null;
+
+        // Incrementa o contador uma única vez após a resposta real do servidor,
+        // garantindo no máximo `MAX_REENQUEUES_PER_CARD` re-enfileiramentos por cartão.
+        if (isStillLearning(finalState) && canReenqueue) {
+          reenqueueCountsRef.current.set(
+            currentCardId,
+            currentReenqueueCount + 1,
+          );
+        }
+
         // RN07 (Leech Protection): notifica o estudante sem interromper o fluxo Zero-Latency
         // quando a resposta faz o cartão atingir o limite de lapsos e ser suspenso.
-        if (result.data?.submitReview?.state === "SUSPENDED") {
+        if (finalState === "SUSPENDED") {
           showToast(
             "Cartão suspenso por excesso de falhas (Leech). Edite-o no baralho para reformular e reativar.",
             "info",
@@ -204,7 +237,6 @@ export const useStudyEngine = (deckId: string | null) => {
       currentCardId,
       currentCardState,
       deckId,
-      apolloCache,
       submitReviewMutation,
       showToast,
     ],
