@@ -31,8 +31,8 @@ Antes de propor, planejar ou implementar qualquer alteração neste repositório
 ## 3. Diretrizes Arquiteturais Inegociáveis
 - **UI01 (Layout):** uso exclusivo de **Flexbox** no frontend; **CSS Grid é expressamente proibido**.
 - **Tipagem e Modularidade:** zero `any`; separação estrita `.types.ts` (tipos) e `.tsx` (apenas componentes React); tipagem GraphQL sincronizada via `npm run generate` (Codegen).
-- **SSOT / Dumb Terminal:** toda matemática FSRS (`ts-fsrs`), limites diários, rollover (`04:00 AM`), grampo de latência (`60000 ms`) e Leech Protection (`SUSPENDED`) residem exclusivamente no backend NestJS/Prisma.
-- **Privacidade (LGPD / RNF08):** apenas **Anonimização Irreversível** (Hard Delete de PII + UUID anônimo + `client.clearStore()` no logout). Soft Delete é proibido.
+- **SSOT / Dumb Terminal:** toda matemática FSRS (`ts-fsrs`), limites diários, fila diária (`RN01` incluindo `CardState.REVIEW` e excluindo `CardState.SUSPENDED`), rollover personalizável por usuário (`RN06`: `dailyRolloverTime` em `HH:mm`, fallback `04:00`), grampo de latência (`60000 ms`) e *Leech Protection* (`CardState.SUSPENDED`, `due = 2099-12-31`) residem exclusivamente no backend NestJS/Prisma. No frontend, o filtro defensivo secundário usa o fim do dia lógico (`getLocalStudyDayEndMs`), jamais `due <= Date.now()`.
+- **Privacidade (LGPD / RNF08):** apenas **Anonimização Irreversível** via transação atômica `prisma.$transaction` (timeout `15000 ms`) em 5 etapas: (1) criar usuário fantasma com UUID randômico sem PII (`name: null`, `isAnonymized: true`); (2) sanitizar textos/mídias de decks/flashcards privados e transferir posse dos `Deck`s arquivados (`isArchived: true`, `isPublic: false`) para neutralizar `onDelete: Cascade`; (3) transferir `CardFSRSData` e `ReviewLog` para o UUID fantasma; (4) executar Hard Delete do `User` original; e (5) executar `deleteUser(authId, false)` no Supabase Auth via `SUPABASE_SECRET_KEY` (com fallback `SUPABASE_SERVICE_ROLE_KEY`). No frontend, `AuthProvider.logout()` executa `supabase.auth.signOut()` com fallback `scope: "local"` e garante `await client.clearStore()` incondicionalmente em bloco `finally`. Soft Delete é proibido.
 
 ## 4. Acervo Acadêmico Externo (Consulta sob Demanda — Fora do Git)
 Quando a tarefa envolver redação da monografia, citações científicas, diagramas ou alinhamento com o orientador (Prof. Renato Sousa Botacim), consulte o acervo organizado em `D:\Documentos - TCC\`:
@@ -43,3 +43,14 @@ Quando a tarefa envolver redação da monografia, citações científicas, diagr
 - `05_Documentacao_Sistema/` — `Levantamento de Requisitos.docx`, MER, diagramas `.drawio` e `Exports_PDF/`.
 - `06_Apresentacao/` — Roteiro de apresentação e vídeo de apoio.
 - `07_Notas_e_Apoio/` — Notas, observações de IAs, resumos e traduções.
+
+## 5. Protocolo de Mentoria Didática e Fluxo de Trabalho
+- **Consulta prévia obrigatória:** o proprietário do projeto atua em postura de aprendizado contínuo como Desenvolvedor Web Júnior; explique didaticamente o problema, os trade-offs e as opções técnicas **antes** de propor ou aplicar edições em código e aguarde confirmação explícita.
+- **Código autoexplicativo:** inclua comentários didáticos em `pt-BR` nos trechos novos ou alterados explicando o *porquê* de cada regra de negócio ou proteção arquitetural.
+- **Entrega e versionamento:** ao concluir e validar cada item, gere uma sugestão de Commit atômico seguindo o padrão **Conventional Commits** (em `pt-BR`) com comando `git add` explícito dos arquivos tocados (sem incluir arquivos locais temporários como `commit.txt`) e aguarde confirmação antes de avançar para o item seguinte.
+
+## 6. Gotchas Operacionais do Ambiente e Ferramental
+- **Windows PowerShell 5.1:** não encadear comandos com `&&`; usar quebra de linha ou `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`.
+- **Monorepo TypeScript (`5.9.3` Backend vs `6.0.3` Frontend no VS Code via `js/ts.tsdk.path`):** manter `"types": ["node", "jest"]` em `api-srs-backend/tsconfig.json` e `"types": ["node"]` em `api-srs-backend/tsconfig.build.json` para reconhecer `@types/jest` no editor sem vazar globais de teste para o build de produção.
+- **Dependências Backend & Prisma 7:** nunca executar `npm audit fix --force` (provocaria downgrade destrutivo do Prisma 7 para Prisma 6 e quebraria o NestJS 11). Mitigue vulnerabilidades de produção via `overrides` cirúrgicos, mantenha `prisma`, `@prisma/client` e `@prisma/adapter-pg` sincronizados na mesma versão `7.x` e execute `npx prisma generate` (com `start:dev` parado) após atualizar o `@prisma/client`.
+- **Validação & Testes:** no backend (`@typescript-eslint/recommendedTypeChecked`), use `(mock.mock.calls as unknown[][])`, `jest.mocked(...)` e invoque `service.onModuleInit()` manualmente nos `.spec.ts`. No frontend, enquanto `eslint-plugin-react-refresh` estiver ausente no `package.json`, valide com `npx vitest run`, `npm run build` (`graphql-codegen` + `tsc -b` + `vite build`) e auditoria estática de proibições (`any`, CSS Grid, `@apply`, `export default`, `clearStore` fora de `AuthProvider.tsx`), usando `@apollo/client/testing/react` e `<AuthContext value={...}>` (React 19).

@@ -307,9 +307,9 @@
 
 ## 35. Validação em Fronteiras de Rede (Strict Type Guards em Enums) 🛡️
 
-- **Validação O(1) de Enums Constantes:** Ao receber primitivos assíncronos da fronteira de rede (ex: um `number` devolvido pelo Apollo representando o estado algorítmico do FSRS), a validação contra o Dicionário de Dados local deve forçar o _Type Casting_.
-  - 🔴 **PROIBIDO:** Usar iteradores passivos como `Object.values(FsrsState).includes(state)`. No TypeScript, isso destrói a inferência, rebaixando a checagem estatística para `any[]` ou gerando alertas em transpiladores estritos (Babel/Vite).
-  - 🟢 **OBRIGATÓRIO:** Assegurar a integridade aplicando Cast seguro na extração: `const validValues = Object.values(FsrsState) as number[]; return validValues.includes(state);`.
+- **Validação O(1) de Enums Nominais (`CardState`):** no contrato atual (Prisma + GraphQL), `CardFSRSData.state` utiliza exclusivamente o Enum nominal **`CardState`** (`NEW`, `LEARNING`, `REVIEW`, `RELEARNING`, `SUSPENDED`) — apenas `ReviewLog.state` mantém inteiros cognitivos `0..3` do `ts-fsrs`. Ao validar strings vindas da rede contra o Enum, aplique _Type Guard_ sem rebaixar para `any[]`.
+  - 🔴 **PROIBIDO:** Usar iteradores sem tipagem segura como `Object.values(CardState).includes(value)` direto sobre `string` (gera erro TS2345 / degrada inferência) ou depender de números mágicos obsoletos (`0..4`) em `CardFSRSData`.
+  - 🟢 **OBRIGATÓRIO:** Validar via *Type Predicate* sobre `readonly string[]`: `const VALID_CARD_STATES: readonly string[] = Object.values(CardState); export function isCardState(value: string): value is CardState { return VALID_CARD_STATES.includes(value); }`.
 
 ## 36. Integridade de Domínio e Validação Universal (Prevenção de Falsos Positivos) ⚖️
 
@@ -344,8 +344,9 @@
 ## 41. Conformidade de Dados e Destruição Estrita (LGPD) 🗑️
 
 - **Erradicação da Exclusão Lógica Primitiva:**
-  - 🔴 **PROIBIDO:** Implementar o padrão obsoleto de _Soft Delete_ tradicional baseado na inversão de _flags_ booleanas (ex: `isDeleted = true`) que retém artefatos, log ou metadados sigilosos de forma legível após a submissão de encerramento do vínculo pelo usuário.
+  - 🔴 **PROIBIDO:** Implementar o padrão obsoleto de _Soft Delete_ tradicional baseado na inversão de _flags_ booleanas (ex: `isDeleted = true`) que retém artefatos, log ou metadados sigilosos de forma legível após a submissão de encerramento do vínculo pelo usuário, ou sobrescrever PIIs *in-place* mantendo a conta original viva no Supabase Auth.
   - 🟢 **OBRIGATÓRIO:** O fluxo de desligamento ou exclusão sensível exige a **Anonimização Irreversível**. Quando restrições de chaves estrangeiras impossibilitarem um _HARD DELETE_ imediato, os registros vitais da base devem ser sobrescritos no momento da ação por criptografia irreversível (_Hashes_ nulos) ou mascarados programaticamente na camada Prisma.
+  - 🟢 **PROTOCOLO ATÔMICO EM 5 ETAPAS (CONTRA `onDelete: Cascade`):** dentro de uma única `prisma.$transaction` (timeout `15000 ms`): (1) criar usuário fantasma com UUID randômico e PIIs zerados (`name: null`, `email: anon-<uuid>@invalid`, `isAnonymized: true`); (2) sanitizar textos/mídias de `Deck`/`Flashcard` privados e transferir a posse dos `Deck`s (`isArchived: true`, `isPublic: false`) para o fantasma — neutralizando a cascata `User -> Deck -> Flashcard -> ReviewLog/CardFSRSData`; (3) reatribuir `CardFSRSData` e `ReviewLog` ao UUID fantasma; (4) executar _Hard Delete_ físico do `User` original; e (5) executar `supabaseAdmin.auth.admin.deleteUser(authId, false)` no Supabase Auth usando `SUPABASE_SECRET_KEY` (com fallback `SUPABASE_SERVICE_ROLE_KEY`) ainda dentro da transação para garantir rollback automático em erro.
 
 ## 42. Operações Otimistas e Assinaturas de Tipagem (Strict UI Contracts) ⚡
 
@@ -360,8 +361,8 @@
 ## 43. Orquestração de Efeitos Colaterais e Separação de Preocupações (Side-Effects Orchestration) 🛠️
 
 - **Delegação de Destruição Sistêmica (Dumb Visual Components):**
-  - 🔴 **PROIBIDO:** Componentes de interface (como `Header`, `Layout` ou botões de navegação) importarem instâncias de banco de dados ou orquestradores de cache (ex: `useApolloClient().clearStore()`) para limpar dados durante fluxos como Logout ou Deleção de Conta.
-  - 🟢 **OBRIGATÓRIO:** O componente visual é um mensageiro. Ele deve apenas emitir a Intenção (ex: invocar `await logout()`). A responsabilidade física de purgar o _Tenant_ (destruir tokens e limpar a RAM) pertence exclusivamente à camada abstrata de Contexto/Provedores de Domínio (ex: `AuthProvider`).
+  - 🔴 **PROIBIDO:** Componentes de interface (como `Header`, `Layout`, `DangerZone` ou botões de navegação) importarem instâncias de banco de dados ou orquestradores de cache (ex: `useApolloClient().clearStore()`) para limpar dados durante fluxos como Logout ou Deleção de Conta.
+  - 🟢 **OBRIGATÓRIO:** O componente visual é um mensageiro. Ele deve apenas emitir a Intenção (ex: invocar `await logout()`). A responsabilidade física de purgar o _Tenant_ (destruir tokens e limpar a RAM) pertence exclusivamente à camada abstrata de Contexto/Provedores de Domínio (ex: `AuthProvider`). No `AuthProvider.logout()`, execute `supabase.auth.signOut()` com fallback `signOut({ scope: "local" })` (proteção contra `401/403` logo após _Hard Delete_ LGPD) e garanta `await client.clearStore()` incondicionalmente em bloco **`finally`**.
 
 ## 44. Proteção de Componentes Virtuais (Zero-Latency Tear-down) 🧹
 
