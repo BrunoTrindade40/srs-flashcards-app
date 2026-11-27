@@ -57,7 +57,7 @@ export const Header: React.FC = () => {
             <button
               onClick={() => setIsSettingsOpen(true)}
               className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 rounded-lg border border-slate-200 transition-colors cursor-pointer text-xs font-semibold flex items-center gap-1.5"
-              title="Configurações e Limites Cognitivos"
+              title="Ajustes da Conta e Limites Cognitivos"
             >
               <span>⚙️</span>
               <span className="hidden md:inline">Ajustes</span>

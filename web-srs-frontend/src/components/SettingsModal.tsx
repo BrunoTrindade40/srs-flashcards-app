@@ -43,8 +43,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
         <div className="flex items-center justify-between border-b border-slate-800 pb-4 shrink-0">
           <div className="flex items-center gap-2">
             <span className="text-xl">⚙️</span>
+            {/* Consistência de rotulagem 1:1 com o botão "Ajustes" do Header (UX / Nielsen) */}
             <h2 className="text-lg font-bold text-slate-100">
-              Limites e Conta
+              Ajustes
             </h2>
           </div>
           <button
