@@ -4,6 +4,7 @@ export interface DeckHeaderProps {
   description: string | null;
   isArchived: boolean;
   flashcardsCount: number;
+  dueCardsCount: number;
   onToggleArchive: () => void;
   onEditDeck: () => void;
   onDeleteDeck: () => void;

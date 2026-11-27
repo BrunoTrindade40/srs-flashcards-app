@@ -158,6 +158,7 @@ export const DeckDetails: React.FC = () => {
         description={deck.description ?? null}
         isArchived={deck.isArchived}
         flashcardsCount={deck.flashcards?.length ?? 0}
+        dueCardsCount={deck.dueCardsCount ?? 0}
         onToggleArchive={handleToggleArchive}
         onEditDeck={openEditDeckModal}
         onDeleteDeck={openDeleteDeckModal}

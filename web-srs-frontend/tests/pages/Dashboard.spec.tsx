@@ -43,6 +43,7 @@ const mocks = [
             sourceLanguage: "pt-BR",
             targetLanguage: "en-US",
             isArchived: false,
+            dueCardsCount: 5,
             _count: {
               __typename: "DeckCount" as const,
               flashcards: 42,
@@ -68,5 +69,71 @@ describe("Integração da Rota: Dashboard", () => {
 
     expect(await screen.findByText("Estruturas de Dados")).toBeInTheDocument();
     expect(screen.getByText("42 cards")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Iniciar Estudo (5)" }),
+    ).toBeEnabled();
+  });
+
+  it("deve desabilitar o botão com 'Você está em dia' ou 'Sem cartões' quando não houver fila", async () => {
+    const emptyAndCaughtUpMocks = [
+      mocks[0],
+      {
+        request: {
+          query: GET_MY_DECKS,
+        },
+        result: {
+          data: {
+            myDecks: [
+              {
+                __typename: "Deck" as const,
+                id: "uuid-em-dia",
+                title: "Algoritmos",
+                description: "Revisados hoje",
+                sourceLanguage: "pt-BR",
+                targetLanguage: "en-US",
+                isArchived: false,
+                dueCardsCount: 0,
+                _count: {
+                  __typename: "DeckCount" as const,
+                  flashcards: 3,
+                },
+              },
+              {
+                __typename: "Deck" as const,
+                id: "uuid-vazio",
+                title: "Baralho Novo Vazio",
+                description: null,
+                sourceLanguage: "pt-BR",
+                targetLanguage: "en-US",
+                isArchived: false,
+                dueCardsCount: 0,
+                _count: {
+                  __typename: "DeckCount" as const,
+                  flashcards: 0,
+                },
+              },
+            ],
+          },
+        },
+      },
+    ];
+
+    render(
+      <MockedProvider mocks={emptyAndCaughtUpMocks}>
+        <ToastProvider>
+          <MemoryRouter initialEntries={["/dashboard"]}>
+            <Dashboard />
+          </MemoryRouter>
+        </ToastProvider>
+      </MockedProvider>,
+    );
+
+    expect(await screen.findByText("Algoritmos")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Você está em dia" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Sem cartões" }),
+    ).toBeDisabled();
   });
 });

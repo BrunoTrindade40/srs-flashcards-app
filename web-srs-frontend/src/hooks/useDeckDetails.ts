@@ -139,6 +139,9 @@ export function useDeckDetails(deckId: string | null) {
       const optimisticState: CardState = effectiveResetProgress
         ? "NEW"
         : currentState;
+      const shouldIncrementDueCount =
+        effectiveResetProgress &&
+        (currentState === "SUSPENDED" || currentState === "REVIEW");
 
       updateFlashcard({
         variables: {
@@ -166,6 +169,26 @@ export function useDeckDetails(deckId: string | null) {
             state: optimisticState,
           },
         },
+        update(cache) {
+          if (!shouldIncrementDueCount || !deckId) return;
+          const normalizedDeckId = cache.identify({
+            id: deckId,
+            __typename: "Deck",
+          });
+          if (!normalizedDeckId) return;
+
+          cache.modify({
+            id: normalizedDeckId,
+            fields: {
+              // Cartão reativado (SUSPENDED -> NEW) ou resetado (REVIEW -> NEW) volta à fila de hoje
+              dueCardsCount(existingCount: unknown = 0) {
+                return typeof existingCount === "number"
+                  ? existingCount + 1
+                  : 1;
+              },
+            },
+          });
+        },
       }).catch((err: unknown) => {
         // Regra 16: Tratamento de Rollback Otimista
         if (err instanceof Error) {
@@ -184,7 +207,7 @@ export function useDeckDetails(deckId: string | null) {
         "success",
       );
     },
-    [updateFlashcard, showToast],
+    [deckId, updateFlashcard, showToast],
   );
 
   const handleConfirmDeleteCard = useCallback(
@@ -205,6 +228,46 @@ export function useDeckDetails(deckId: string | null) {
               id: cardId,
               __typename: "Flashcard",
             });
+
+            if (deckId) {
+              const normalizedDeckId = cache.identify({
+                id: deckId,
+                __typename: "Deck",
+              });
+
+              if (normalizedDeckId) {
+                cache.modify({
+                  id: normalizedDeckId,
+                  fields: {
+                    dueCardsCount(existingCount: unknown = 0, { readField }) {
+                      if (typeof existingCount !== "number") {
+                        return existingCount;
+                      }
+
+                      const deckRefs = readField("flashcards");
+                      const targetRef = Array.isArray(deckRefs)
+                        ? deckRefs.find(
+                            (ref) => readField("id", ref) === cardId,
+                          )
+                        : undefined;
+                      const cardState = targetRef
+                        ? readField("state", targetRef)
+                        : null;
+
+                      const wasLikelyInQueue =
+                        cardState === "NEW" ||
+                        cardState === "LEARNING" ||
+                        cardState === "RELEARNING";
+
+                      return wasLikelyInQueue
+                        ? Math.max(0, existingCount - 1)
+                        : existingCount;
+                    },
+                  },
+                });
+              }
+            }
+
             cache.evict({ id: normalizedId });
             cache.gc(); // Garbage Collection síncrono limpa a referência fantasma na hora
           },
@@ -221,7 +284,7 @@ export function useDeckDetails(deckId: string | null) {
         return false;
       }
     },
-    [removeFlashcard, showToast],
+    [deckId, removeFlashcard, showToast],
   );
 
   const handleConfirmDeleteDeck = useCallback(async (): Promise<boolean> => {

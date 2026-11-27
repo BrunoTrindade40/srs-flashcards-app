@@ -37,6 +37,10 @@ export function useCreateFlashcardModal({
             if (!newCardRef) return existingRefs;
             return [...existingRefs, newCardRef];
           },
+          // Sincroniza imediatamente `dueCardsCount` otimista no baralho (SSOT reconcilia no próximo fetch)
+          dueCardsCount(existingCount: unknown = 0) {
+            return typeof existingCount === "number" ? existingCount + 1 : 1;
+          },
         },
       });
     }

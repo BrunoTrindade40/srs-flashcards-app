@@ -27,6 +27,7 @@ const buildMocks = () => [
           sourceLanguage: "pt-BR",
           targetLanguage: "en-US",
           isArchived: false,
+          dueCardsCount: 1,
           flashcards: [
             {
               __typename: "Flashcard" as const,
@@ -135,6 +136,9 @@ describe("Integração da Rota: DeckDetails e Mutações", () => {
     expect(screen.getByText("Database")).toBeInTheDocument();
     expect(screen.getByText("Banco de Dados")).toBeInTheDocument();
     expect(screen.getByText("Novo")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Iniciar Estudo (1)" }),
+    ).toBeEnabled();
   });
 
   it("deve atualizar o cache em O(1) e exibir o novo flashcard após criação", async () => {
@@ -159,6 +163,9 @@ describe("Integração da Rota: DeckDetails e Mutações", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Framework")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Iniciar Estudo (2)" }),
+      ).toBeEnabled();
     });
   });
 

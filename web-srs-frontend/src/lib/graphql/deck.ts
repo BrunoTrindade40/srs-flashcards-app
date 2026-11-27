@@ -9,6 +9,7 @@ export const GET_MY_DECKS = graphql(`
       sourceLanguage
       targetLanguage
       isArchived
+      dueCardsCount
       _count {
         flashcards
       }
@@ -25,6 +26,7 @@ export const GET_DECK_DETAILS = graphql(`
       sourceLanguage
       targetLanguage
       isArchived
+      dueCardsCount
       flashcards {
         id
         frontContent
@@ -47,6 +49,7 @@ export const CREATE_DECK = graphql(`
       sourceLanguage
       targetLanguage
       isArchived
+      dueCardsCount
       _count {
         flashcards
       }
