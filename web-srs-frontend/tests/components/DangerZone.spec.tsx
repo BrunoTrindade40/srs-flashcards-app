@@ -56,6 +56,7 @@ describe("Integração do Componente: DangerZone (RF15 / LGPD)", () => {
 
     await waitFor(() => {
       expect(mockLogout).toHaveBeenCalledTimes(1);
+      expect(mockLogout).toHaveBeenCalledWith({ localOnly: true });
       expect(mockOnClose).toHaveBeenCalledTimes(1);
       expect(
         screen.getByText(/Direito ao esquecimento exercido/i),

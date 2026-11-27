@@ -8,7 +8,7 @@ import React, {
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabaseClient";
 import { client } from "../lib/apollo"; // SSOT: Instância central do Apollo importada
-import { AuthContext } from "./AuthContext";
+import { AuthContext, type LogoutOptions } from "./AuthContext";
 
 // SRP ESTRITO: O módulo exporta unicamente o Provedor lógico.
 // A interface visual (Header) foi isolada fisicamente.
@@ -42,13 +42,18 @@ export const AuthProvider: React.FC<PropsWithChildren> = ({ children }) => {
 
   // Delegação Estrita de Destruição (Base Canônica §1 e §43):
   // Centraliza o encerramento no Supabase Auth e a limpeza da RAM do Apollo Client.
-  const logout = useCallback(async (): Promise<void> => {
+  const logout = useCallback(async (options?: LogoutOptions): Promise<void> => {
     try {
+      if (options?.localOnly) {
+        // Após o Hard Delete LGPD no backend, o usuário já foi removido do Supabase Auth;
+        // encerrar diretamente com scope local evita a chamada HTTP 403 (`user_not_found`).
+        await supabase.auth.signOut({ scope: "local" });
+        return;
+      }
+
       const { error } = await supabase.auth.signOut();
 
-      // Logo após o Hard Delete LGPD da conta no backend, o servidor do Supabase Auth
-      // pode rejeitar o JWT antigo (401/403) porque o usuário não existe mais.
-      // Nesse cenário, forçamos o signOut local para limpar a sessão do navegador.
+      // Fallback defensivo caso o token já esteja revogado/inexistente no servidor.
       if (error) {
         await supabase.auth.signOut({ scope: "local" });
       }

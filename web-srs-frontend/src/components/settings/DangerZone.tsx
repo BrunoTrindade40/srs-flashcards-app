@@ -20,9 +20,9 @@ export const DangerZone: React.FC<DangerZoneProps> = ({ onClose }) => {
       // 1. Executa a Anonimização Irreversível atômica no backend (PostgreSQL + Supabase Auth)
       await anonymizeMe();
 
-      // 2. Delega encerramento da sessão e `client.clearStore()` para o AuthProvider (§43),
-      // garantindo que componentes visuais não acessem diretamente o cache GraphQL.
-      await logout();
+      // 2. Delega encerramento local da sessão e `client.clearStore()` para o AuthProvider (§43),
+      // evitando `logout?scope=global` (403) pois `anonymizeMe()` já executou Hard Delete no Supabase Auth.
+      await logout({ localOnly: true });
 
       showToast(
         "Direito ao esquecimento exercido. Seus dados foram anonimizados irreversivelmente.",
