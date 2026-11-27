@@ -156,7 +156,7 @@ export const useStudyEngine = (deckId: string | null) => {
       startTimeRef.current = performance.now();
 
       try {
-        await submitReviewMutation({
+        const result = await submitReviewMutation({
           variables: {
             flashcardId: currentCardId,
             rating,
@@ -181,6 +181,15 @@ export const useStudyEngine = (deckId: string | null) => {
             );
           },
         });
+
+        // RN07 (Leech Protection): notifica o estudante sem interromper o fluxo Zero-Latency
+        // quando a resposta faz o cartão atingir o limite de lapsos e ser suspenso.
+        if (result.data?.submitReview?.state === "SUSPENDED") {
+          showToast(
+            "Cartão suspenso por excesso de falhas (Leech). Edite-o no baralho para reformular e reativar.",
+            "info",
+          );
+        }
       } catch (err: unknown) {
         if (err instanceof Error) {
           console.error("Falha de sincronização cognitiva:", err.message);

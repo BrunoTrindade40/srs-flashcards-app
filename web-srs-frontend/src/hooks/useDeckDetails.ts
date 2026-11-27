@@ -8,7 +8,7 @@ import {
 } from "../lib/graphql/deck";
 import { REMOVE_FLASHCARD, UPDATE_FLASHCARD } from "../lib/graphql/flashcard";
 import { useToast } from "./useToast";
-import type { GetDeckDetailsQuery } from "../gql/graphql";
+import type { CardState, GetDeckDetailsQuery } from "../gql/graphql";
 
 type QueryDeck = NonNullable<GetDeckDetailsQuery["deck"]>;
 export type FlashcardItem = NonNullable<QueryDeck["flashcards"]>[number];
@@ -20,6 +20,7 @@ export interface EditingCardState {
   sourceContext: string | null;
   aiModelSource: string | null;
   isEditedAfterAi: boolean;
+  state: CardState;
 }
 
 const CARDS_PER_PAGE = 20;
@@ -49,6 +50,8 @@ export function useDeckDetails(deckId: string | null) {
       sourceContext: card.sourceContext ?? null,
       aiModelSource: card.aiModelSource ?? null,
       isEditedAfterAi: card.isEditedAfterAi,
+      // Garantia defensiva: cartões recém-criados sem registro prévio iniciam como NEW
+      state: card.state ?? "NEW",
     }));
   }, [allFlashcards, visibleCount]);
 
@@ -123,10 +126,19 @@ export function useDeckDetails(deckId: string | null) {
       resetProgress: boolean,
       aiModelSource: string | null,
       isEditedAfterAi: boolean,
+      currentState: CardState,
+      hasContentChanged: boolean,
     ): void => {
-      // Retorno alterado para void (Fire and Forget)
-      // Removida a Promise e o async
+      // Retorno alterado para void (Fire and Forget — Optimistic UI)
       const nextEditedAfterAi = aiModelSource !== null ? true : isEditedAfterAi;
+      // RN07 (Leech Protection): editar Frente ou Verso de um cartão SUSPENDED
+      // obriga reativação para NEW tanto no optimisticResponse quanto no payload do backend.
+      const willReactivateLeech =
+        currentState === "SUSPENDED" && hasContentChanged;
+      const effectiveResetProgress = resetProgress || willReactivateLeech;
+      const optimisticState: CardState = effectiveResetProgress
+        ? "NEW"
+        : currentState;
 
       updateFlashcard({
         variables: {
@@ -135,7 +147,7 @@ export function useDeckDetails(deckId: string | null) {
             frontContent,
             backContent,
             sourceContext,
-            resetProgress,
+            resetProgress: effectiveResetProgress,
           },
         },
         // SUGESTÃO APLICADA: UI Otimista para Edição de Flashcards
@@ -151,6 +163,7 @@ export function useDeckDetails(deckId: string | null) {
             audioUrl: null, // MVP Fase 1
             aiModelSource,
             isEditedAfterAi: nextEditedAfterAi,
+            state: optimisticState,
           },
         },
       }).catch((err: unknown) => {
@@ -163,8 +176,13 @@ export function useDeckDetails(deckId: string | null) {
         }
       });
 
-      // Interface avança em 0ms
-      showToast("Cartão atualizado com sucesso!", "success");
+      // Interface avança em 0ms com feedback contextual de reativação quando aplicável
+      showToast(
+        willReactivateLeech
+          ? "Cartão reformulado e reativado para revisão!"
+          : "Cartão atualizado com sucesso!",
+        "success",
+      );
     },
     [updateFlashcard, showToast],
   );

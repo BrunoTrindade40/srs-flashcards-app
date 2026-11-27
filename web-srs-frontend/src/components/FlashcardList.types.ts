@@ -1,14 +1,15 @@
+import type { CardState } from "../gql/graphql";
 import type { EditingCardState } from "../hooks/useDeckDetails";
 
 export interface FlashcardItemProps {
   id: string;
   frontContent: string;
   backContent: string;
-  // 🔴 REMOVIDO: sourceContext?: string | null;
-  // 🟢 CORRIGIDO: Remoção do operador opcional. Exige-se a declaração explícita de nulidade.
+  // Base Canônica §42: nulidade explícita no contrato de domínio (sem opcional `?:`)
   sourceContext: string | null;
   aiModelSource: string | null;
   isEditedAfterAi: boolean;
+  state: CardState;
   onEdit: (card: EditingCardState) => void;
   onDelete: (id: string) => void;
 }
@@ -18,10 +19,10 @@ export interface FlashcardListProps {
     id: string;
     frontContent: string;
     backContent: string;
-    // 🟢 CORRIGIDO: Nulidade rigorosa imposta aos itens do Array lidos do Cache do Apollo
     sourceContext: string | null;
     aiModelSource: string | null;
     isEditedAfterAi: boolean;
+    state: CardState;
   }>;
   hasMore: boolean;
   onLoadMore: () => void;

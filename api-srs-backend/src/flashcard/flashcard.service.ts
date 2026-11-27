@@ -142,7 +142,7 @@ export class FlashcardService {
         ? true
         : (updateData.isEditedAfterAi ?? existingCard.isEditedAfterAi);
 
-    // 1. Transação Atômica: Modifica o texto e, sob demanda, reinicia o aprendizado (RN02)
+    // 1. Transação Atômica: Modifica o texto e garante reativação de Leech / reset (RN02 + RN07)
     return this.prisma.$transaction(async (tx) => {
       const updatedCard = await tx.flashcard.update({
         where: { id },
@@ -152,9 +152,30 @@ export class FlashcardService {
         },
       });
 
-      // 2. RN02 (Revisado): Alterado de Deleção Física para Mutação de Estado (NEW)
-      // Preserva o relacionamento, garante consistência em views indexadas e zera o peso para o FSRS
-      if (resetProgress) {
+      // 2. RN07 (Leech Protection): Se o estudante reformulou Frente ou Verso de um cartão
+      // suspenso por excesso de falhas, forçamos a reativação automática para CardState.NEW
+      // mesmo que resetProgress tenha sido enviado como false — evitando que o cartão
+      // permaneça preso em SUSPENDED após ser corrigido.
+      let shouldResetFsrs = Boolean(resetProgress);
+      if (!shouldResetFsrs && hasContentChanged) {
+        const currentFsrs = await tx.cardFSRSData.findUnique({
+          where: {
+            flashcardId_userId: {
+              flashcardId: id,
+              userId,
+            },
+          },
+          select: { state: true },
+        });
+
+        if (currentFsrs?.state === CardState.SUSPENDED) {
+          shouldResetFsrs = true;
+        }
+      }
+
+      // 3. RN02 / RN07: Reinicia métricas estocásticas para CardState.NEW e zera lapsos/pesos
+      // garantindo que o cartão retorne imediatamente à fila sem contaminar o modelo FSRS-6.
+      if (shouldResetFsrs) {
         await tx.cardFSRSData.updateMany({
           where: {
             flashcardId: id,

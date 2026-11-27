@@ -1,9 +1,10 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { CardState } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GEMINI_FLASHCARD_MODEL } from '../common/constants/domain.constants';
 import { FlashcardService } from './flashcard.service';
 
-describe('FlashcardService (Batch IA & UC16)', () => {
+describe('FlashcardService (Batch IA, UC16 & Leech RN07)', () => {
   const userId = '11111111-1111-4111-8111-111111111111';
   const deckId = '22222222-2222-4222-8222-222222222222';
   const cardId = '33333333-3333-4333-8333-333333333333';
@@ -15,7 +16,7 @@ describe('FlashcardService (Batch IA & UC16)', () => {
       findUnique: jest.Mock;
       update: jest.Mock;
     };
-    cardFSRSData: { updateMany: jest.Mock };
+    cardFSRSData: { findUnique: jest.Mock; updateMany: jest.Mock };
     $transaction: jest.Mock;
   };
   let service: FlashcardService;
@@ -44,6 +45,7 @@ describe('FlashcardService (Batch IA & UC16)', () => {
         update: jest.fn(),
       },
       cardFSRSData: {
+        findUnique: jest.fn().mockResolvedValue(null),
         updateMany: jest.fn(),
       },
       $transaction: jest.fn(async (arg: unknown) => {
@@ -167,5 +169,101 @@ describe('FlashcardService (Batch IA & UC16)', () => {
       'Pergunta revisada pelo aluno',
     );
     expect(updateCallArgs.data.isEditedAfterAi).toBe(true);
+  });
+
+  it('deve reativar automaticamente um cartão SUSPENDED para NEW quando Frente ou Verso forem editados (RN07)', async () => {
+    mockPrisma.flashcard.findUnique.mockResolvedValueOnce({
+      id: cardId,
+      deckId,
+      frontContent: 'Pergunta confusa antiga',
+      backContent: 'Resposta antiga',
+      aiModelSource: null,
+      isEditedAfterAi: false,
+      deck: { creatorId: userId, isArchived: false },
+    });
+
+    mockPrisma.flashcard.update.mockResolvedValueOnce({
+      id: cardId,
+      frontContent: 'Pergunta reformulada com clareza',
+      backContent: 'Resposta antiga',
+    });
+
+    // Simula cartão suspenso por excesso de lapsos (Leech Protection)
+    mockPrisma.cardFSRSData.findUnique.mockResolvedValueOnce({
+      state: CardState.SUSPENDED,
+    });
+
+    await service.updateFlashcard(userId, {
+      id: cardId,
+      frontContent: 'Pergunta reformulada com clareza',
+      // Mesmo se o cliente enviar resetProgress=false, a reativação de Leech é obrigatória
+      resetProgress: false,
+    });
+
+    expect(mockPrisma.cardFSRSData.findUnique).toHaveBeenCalledWith({
+      where: {
+        flashcardId_userId: {
+          flashcardId: cardId,
+          userId,
+        },
+      },
+      select: { state: true },
+    });
+
+    expect(mockPrisma.cardFSRSData.updateMany).toHaveBeenCalledTimes(1);
+    const fsrsUpdateCalls = mockPrisma.cardFSRSData.updateMany.mock
+      .calls as unknown[][];
+    const fsrsUpdateArgs = fsrsUpdateCalls[0]?.[0] as {
+      where: { flashcardId: string; userId: string };
+      data: {
+        stability: number;
+        difficulty: number;
+        elapsedDays: number;
+        scheduledDays: number;
+        reps: number;
+        lapses: number;
+        state: CardState;
+        lastReview: null;
+        due: Date;
+      };
+    };
+
+    expect(fsrsUpdateArgs.where).toEqual({ flashcardId: cardId, userId });
+    expect(fsrsUpdateArgs.data.state).toBe(CardState.NEW);
+    expect(fsrsUpdateArgs.data.lapses).toBe(0);
+    expect(fsrsUpdateArgs.data.stability).toBe(0);
+    expect(fsrsUpdateArgs.data.difficulty).toBe(0);
+    expect(fsrsUpdateArgs.data.reps).toBe(0);
+    expect(fsrsUpdateArgs.data.lastReview).toBeNull();
+    expect(fsrsUpdateArgs.data.due).toBeInstanceOf(Date);
+  });
+
+  it('não deve reativar cartão SUSPENDED quando apenas o sourceContext for alterado com resetProgress=false', async () => {
+    mockPrisma.flashcard.findUnique.mockResolvedValueOnce({
+      id: cardId,
+      deckId,
+      frontContent: 'Pergunta original',
+      backContent: 'Resposta original',
+      sourceContext: 'Capítulo 1',
+      aiModelSource: null,
+      isEditedAfterAi: false,
+      deck: { creatorId: userId, isArchived: false },
+    });
+
+    mockPrisma.flashcard.update.mockResolvedValueOnce({
+      id: cardId,
+      frontContent: 'Pergunta original',
+      backContent: 'Resposta original',
+      sourceContext: 'Capítulo 2',
+    });
+
+    await service.updateFlashcard(userId, {
+      id: cardId,
+      sourceContext: 'Capítulo 2',
+      resetProgress: false,
+    });
+
+    expect(mockPrisma.cardFSRSData.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.cardFSRSData.updateMany).not.toHaveBeenCalled();
   });
 });

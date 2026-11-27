@@ -1,4 +1,5 @@
 import React, { useCallback } from "react";
+import { FsrsStateBadge } from "./FsrsStateBadge";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import type {
   FlashcardItemProps,
@@ -13,18 +14,22 @@ const FlashcardListItem: React.FC<FlashcardItemProps> = React.memo(
     sourceContext,
     aiModelSource,
     isEditedAfterAi,
+    state,
     onEdit,
     onDelete,
   }) => {
+    const isSuspended = state === "SUSPENDED";
+
     const handleEdit = useCallback(() => {
       onEdit({
         id,
         frontContent,
         backContent,
-        // Garantia defensiva (Fail-Safe): Coalescência interceptando qualquer sujeira residual
+        // Garantia defensiva (Fail-Safe): Coalescência interceptando qualquer nulidade residual
         sourceContext: sourceContext ?? null,
         aiModelSource,
         isEditedAfterAi,
+        state,
       });
     }, [
       id,
@@ -33,6 +38,7 @@ const FlashcardListItem: React.FC<FlashcardItemProps> = React.memo(
       sourceContext,
       aiModelSource,
       isEditedAfterAi,
+      state,
       onEdit,
     ]);
 
@@ -41,8 +47,25 @@ const FlashcardListItem: React.FC<FlashcardItemProps> = React.memo(
     }, [id, onDelete]);
 
     return (
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-slate-900 border border-slate-800 p-5 rounded-xl gap-4 hover:border-slate-700 transition-all shadow-sm">
+      <div
+        className={`flex flex-col md:flex-row justify-between items-start md:items-center bg-slate-900 border p-5 rounded-xl gap-4 transition-all shadow-sm ${
+          isSuspended
+            ? "border-fuchsia-800/60 hover:border-fuchsia-700/80"
+            : "border-slate-800 hover:border-slate-700"
+        }`}
+      >
         <div className="flex flex-col flex-1 gap-3 w-full overflow-hidden">
+          {/* RN07 (Leech Protection): Exibe o estado FSRS-6 em todos os cartões para dar
+              visibilidade imediata quando um cartão for suspenso por excesso de falhas */}
+          <div className="flex flex-wrap items-center gap-2">
+            <FsrsStateBadge rawState={state} />
+            {isSuspended && (
+              <span className="text-[11px] font-medium text-fuchsia-300/90">
+                Excesso de falhas — edite Frente ou Verso para reativar
+              </span>
+            )}
+          </div>
+
           {/* [STAND BY - FASE 3 / RF13]: Selos de proveniência IA (UC16) ocultos na Fase 1 (MVP)
           {aiModelSource !== null && (
             <div className="flex flex-wrap items-center gap-2">
@@ -137,6 +160,7 @@ export const FlashcardList: React.FC<FlashcardListProps> = ({
               sourceContext={card.sourceContext}
               aiModelSource={card.aiModelSource}
               isEditedAfterAi={card.isEditedAfterAi}
+              state={card.state}
               onEdit={onEditCard}
               onDelete={onDeleteCard}
             />

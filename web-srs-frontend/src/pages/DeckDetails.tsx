@@ -85,6 +85,10 @@ export const DeckDetails: React.FC = () => {
       // Regra 6: Padrão Booleano Absoluto para objetos mutáveis
       if (editingCard === null) return;
 
+      const hasContentChanged =
+        frontContent !== editingCard.frontContent.trim() ||
+        backContent !== editingCard.backContent.trim();
+
       handleSaveEdit(
         editingCard.id,
         frontContent,
@@ -93,6 +97,8 @@ export const DeckDetails: React.FC = () => {
         resetProgress,
         editingCard.aiModelSource,
         editingCard.isEditedAfterAi,
+        editingCard.state,
+        hasContentChanged,
       );
       setEditingCard(null);
     },
@@ -188,6 +194,7 @@ export const DeckDetails: React.FC = () => {
           initialFrontContent={editingCard.frontContent}
           initialBackContent={editingCard.backContent}
           initialSourceContext={editingCard.sourceContext}
+          initialState={editingCard.state}
           onClose={closeEditingCard}
           onSave={onSaveEdit}
         />

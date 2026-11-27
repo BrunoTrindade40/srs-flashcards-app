@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import { validateFlashcardInput } from "../domain/validators";
 import { useToast } from "../hooks/useToast";
-// Correção: Hook de Focus Trap importado
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import type { EditFlashcardModalProps } from "./EditFlashcardModal.types";
 
@@ -9,6 +8,7 @@ export const EditFlashcardModal: React.FC<EditFlashcardModalProps> = ({
   initialFrontContent,
   initialBackContent,
   initialSourceContext,
+  initialState,
   onClose,
   onSave,
 }) => {
@@ -20,12 +20,27 @@ export const EditFlashcardModal: React.FC<EditFlashcardModalProps> = ({
   );
   const [step, setStep] = useState<1 | 2>(1);
 
-  // Correção CRÍTICA: Aplicação incondicional do Focus Trap no ciclo de edição
+  // Correção CRÍTICA: Aplicação incondicional do Focus Trap no ciclo de edição (A11y)
   const modalRef = useFocusTrap(true, onClose);
+
+  const isSuspended = initialState === "SUSPENDED";
+  const hasContentChanged =
+    frontContent.trim() !== initialFrontContent.trim() ||
+    backContent.trim() !== initialBackContent.trim();
+
+  const handleFinalSubmit = (resetProgress: boolean) => {
+    onSave(
+      frontContent.trim(),
+      backContent.trim(),
+      sourceContext.trim() ? sourceContext.trim() : null,
+      resetProgress,
+    );
+  };
 
   const handleFirstSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
 
+    // Padrão Bouncer centralizado (Base Canônica §36)
     const validationError = validateFlashcardInput(
       frontContent,
       backContent,
@@ -37,17 +52,22 @@ export const EditFlashcardModal: React.FC<EditFlashcardModalProps> = ({
       return;
     }
 
+    // RN07 (Leech Protection — Opção 1A): para cartão suspenso, não faz sentido perguntar
+    // na etapa 2 se o aluno quer manter o cartão suspenso após reformular Frente/Verso.
+    // Salvamos direto enviando `resetProgress = hasContentChanged`.
+    if (isSuspended) {
+      handleFinalSubmit(hasContentChanged);
+      return;
+    }
+
     setStep(2);
   };
 
-  const handleFinalSubmit = (resetProgress: boolean) => {
-    onSave(
-      frontContent.trim(),
-      backContent.trim(),
-      sourceContext.trim() ? sourceContext.trim() : null,
-      resetProgress,
-    );
-  };
+  const primaryButtonLabel = isSuspended
+    ? hasContentChanged
+      ? "Salvar e Reativar"
+      : "Salvar Alterações"
+    : "Avançar";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fadeIn">
@@ -77,6 +97,18 @@ export const EditFlashcardModal: React.FC<EditFlashcardModalProps> = ({
             onSubmit={handleFirstSubmit}
             className="p-6 flex flex-col gap-5 overflow-y-auto"
           >
+            {isSuspended && (
+              <div className="flex flex-col gap-1 p-3.5 bg-fuchsia-950/30 border border-fuchsia-700/60 rounded-xl">
+                <span className="text-xs font-bold text-fuchsia-300 uppercase tracking-wider">
+                  Cartão suspenso por excesso de falhas (Leech Protection)
+                </span>
+                <p className="text-xs text-fuchsia-200/80 leading-relaxed">
+                  Ao alterar a Frente ou o Verso, este cartão será reativado
+                  automaticamente como Novo para retornar à sua fila de estudos.
+                </p>
+              </div>
+            )}
+
             <div className="flex flex-col gap-2">
               <label className="text-xs font-semibold text-amber-500 uppercase tracking-wider">
                 Frente (Estímulo)
@@ -126,7 +158,7 @@ export const EditFlashcardModal: React.FC<EditFlashcardModalProps> = ({
                 disabled={!frontContent.trim() || !backContent.trim()}
                 className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs transition-all cursor-pointer disabled:opacity-50 shadow-sm"
               >
-                Avançar
+                {primaryButtonLabel}
               </button>
             </div>
           </form>

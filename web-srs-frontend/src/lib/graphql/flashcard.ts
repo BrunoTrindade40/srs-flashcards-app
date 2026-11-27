@@ -11,6 +11,7 @@ export const CREATE_FLASHCARD = graphql(`
       audioUrl
       aiModelSource
       isEditedAfterAi
+      state
     }
   }
 `);
@@ -42,6 +43,7 @@ export const UPDATE_FLASHCARD = graphql(`
       audioUrl
       aiModelSource
       isEditedAfterAi
+      state
     }
   }
 `);

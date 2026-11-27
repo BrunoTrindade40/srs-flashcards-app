@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { CardState, Flashcard as PrismaFlashcard } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RolloverService } from '../common/services/rollover.service';
@@ -204,6 +205,134 @@ describe('StudyService — Fila Diária (RF04 / RN01)', () => {
     expect(mockRollover.getStudyDayBounds).toHaveBeenCalledWith(
       'Europe/Lisbon',
       '03:30',
+    );
+  });
+});
+
+describe('StudyService — Leech Protection (RN07) em submitReview', () => {
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const flashcardId = '33333333-3333-4333-8333-333333333333';
+
+  let mockPrisma: {
+    flashcard: { findFirst: jest.Mock };
+    cardFSRSData: { findUnique: jest.Mock; upsert: jest.Mock };
+    user: { findUnique: jest.Mock; update: jest.Mock };
+    reviewLog: { count: jest.Mock; findFirst: jest.Mock; create: jest.Mock };
+    $transaction: jest.Mock;
+  };
+  let mockRollover: { getStudyDayBounds: jest.Mock };
+  let service: StudyService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+
+    mockPrisma = {
+      flashcard: {
+        findFirst: jest.fn().mockResolvedValue({ id: flashcardId }),
+      },
+      cardFSRSData: {
+        findUnique: jest.fn(),
+        upsert: jest.fn().mockResolvedValue({}),
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          fsrsWeights: null,
+          timezone: 'America/Sao_Paulo',
+          dailyRolloverTime: '04:00',
+          currentStreak: 2,
+          longestStreak: 5,
+          maxDailyReviews: 100,
+        }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      reviewLog: {
+        count: jest.fn().mockResolvedValue(1),
+        findFirst: jest.fn().mockResolvedValue({ id: 'log-today' }),
+        create: jest.fn().mockResolvedValue({}),
+      },
+      $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    };
+
+    mockRollover = {
+      getStudyDayBounds: jest.fn().mockReturnValue({
+        start: new Date('2026-11-26T07:00:00.000Z'),
+        end: new Date('2026-11-27T06:59:59.999Z'),
+      }),
+    };
+
+    service = new StudyService(
+      mockPrisma as unknown as PrismaService,
+      mockRollover as unknown as RolloverService,
+    );
+  });
+
+  it('deve interceptar cartão já SUSPENDED antes de acionar ts-fsrs e lançar BadRequestException', async () => {
+    mockPrisma.cardFSRSData.findUnique.mockResolvedValueOnce({
+      id: 'fsrs-1',
+      flashcardId,
+      userId,
+      state: CardState.SUSPENDED,
+      lapses: 8,
+      reps: 15,
+      stability: 1,
+      difficulty: 8,
+      elapsedDays: 0,
+      scheduledDays: 0,
+      lastReview: new Date('2026-11-20T12:00:00.000Z'),
+      due: new Date('2099-12-31T23:59:59.999Z'),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    await expect(service.submitReview(userId, flashcardId, 1, 2500)).rejects.toThrow(
+      BadRequestException,
+    );
+
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(mockPrisma.cardFSRSData.upsert).not.toHaveBeenCalled();
+  });
+
+  it('deve suspender o cartão (CardState.SUSPENDED e due=2099-12-31) ao atingir 8 lapsos (RN07)', async () => {
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+    // Cartão graduado (REVIEW) com 7 lapsos anteriores: ao receber rating=1 (Again),
+    // o ts-fsrs incrementa lapses para 8, disparando o limiar LEECH_THRESHOLD = 8.
+    mockPrisma.cardFSRSData.findUnique.mockResolvedValueOnce({
+      id: 'fsrs-2',
+      flashcardId,
+      userId,
+      state: CardState.REVIEW,
+      lapses: 7,
+      reps: 14,
+      stability: 4.5,
+      difficulty: 6.2,
+      elapsedDays: 1,
+      scheduledDays: 1,
+      lastReview: yesterday,
+      due: new Date(),
+      createdAt: yesterday,
+      updatedAt: yesterday,
+    });
+
+    const result = await service.submitReview(userId, flashcardId, 1, 3200);
+
+    expect(result).toEqual({ state: CardState.SUSPENDED });
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+
+    const upsertCalls = mockPrisma.cardFSRSData.upsert.mock
+      .calls as unknown[][];
+    const upsertArgs = upsertCalls[0]?.[0] as {
+      update: {
+        state: CardState;
+        lapses: number;
+        due: Date;
+      };
+    };
+
+    expect(upsertArgs.update.state).toBe(CardState.SUSPENDED);
+    expect(upsertArgs.update.lapses).toBe(8);
+    expect(upsertArgs.update.due).toEqual(
+      new Date('2099-12-31T23:59:59.999Z'),
     );
   });
 });

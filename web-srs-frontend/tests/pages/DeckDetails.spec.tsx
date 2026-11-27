@@ -36,6 +36,7 @@ const buildMocks = () => [
               sourceContext: null,
               aiModelSource: null,
               isEditedAfterAi: false,
+              state: "NEW" as const,
             },
           ],
         },
@@ -66,6 +67,7 @@ const buildMocks = () => [
           audioUrl: null,
           aiModelSource: null,
           isEditedAfterAi: false,
+          state: "NEW" as const,
         },
       },
     },
@@ -132,6 +134,7 @@ describe("Integração da Rota: DeckDetails e Mutações", () => {
     expect(await screen.findByText("Inglês Técnico")).toBeInTheDocument();
     expect(screen.getByText("Database")).toBeInTheDocument();
     expect(screen.getByText("Banco de Dados")).toBeInTheDocument();
+    expect(screen.getByText("Novo")).toBeInTheDocument();
   });
 
   it("deve atualizar o cache em O(1) e exibir o novo flashcard após criação", async () => {

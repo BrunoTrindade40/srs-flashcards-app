@@ -1,4 +1,8 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import {
   Flashcard as PrismaFlashcard,
   CardFSRSData,
@@ -223,6 +227,17 @@ export class StudyService {
         },
       }),
     ]);
+
+    // Interceptação pré-FSRS (RN07 — Leech Protection):
+    // A biblioteca ts-fsrs compreende apenas os estados cognitivos 0..3.
+    // Se o cartão já estiver suspenso (CardState.SUSPENDED), bloqueamos antes de
+    // invocar toFsrsState/computeNextFsrsState para impedir erro 500 interno e orientar
+    // o estudante a reformular Frente ou Verso para reativá-lo.
+    if (fsrsDataRecord?.state === CardState.SUSPENDED) {
+      throw new BadRequestException(
+        'Este cartão está suspenso (Leech Protection). Edite a frente ou o verso no baralho para reativá-lo.',
+      );
+    }
 
     const userTz = userRecord?.timezone ?? DEFAULT_TIMEZONE;
     const userRolloverTime =
