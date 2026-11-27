@@ -175,6 +175,9 @@ model CardFSRSData {
   scheduledDays Int   @default(0)
   reps          Int   @default(0)
   lapses        Int   @default(0)
+  // Passo atual de aprendizagem/reaprendizagem do FSRS-6 (`enable_short_term: true`).
+  // Sem persistir este contador, cartões em LEARNING jamais avançam do passo 0 para REVIEW com Rating.Good.
+  learningSteps Int   @default(0)
 
   state         CardState @default(NEW) // State: 0: NEW, 1: LEARNING, 2: REVIEW, 3: RELEARNING (FSRS Default)
                                  // A faixa 0–3 é a única reconhecida pelo ts-fsrs (FSRS-6).

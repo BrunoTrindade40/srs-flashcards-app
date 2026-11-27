@@ -116,7 +116,9 @@ const computeNextFsrsState = (
         lapses: fsrsDataRecord.lapses,
         state: toFsrsState(fsrsDataRecord.state), // CardState -> State (0-3)
         last_review: fsrsDataRecord.lastReview ?? undefined,
-        learning_steps: 0,
+        // Restaura o passo atual de aprendizagem/reaprendizagem persistido no banco (FSRS-6)
+        // para que o ts-fsrs avance corretamente de LEARNING (step 0 -> step 1 -> REVIEW).
+        learning_steps: fsrsDataRecord.learningSteps,
       };
 
   return activeFsrs.next(currentFsrsCard, now, grade);
@@ -516,6 +518,7 @@ export class StudyService {
     const effectiveState: CardState = isLeech
       ? CardState.SUSPENDED // 4 era mágico; agora é o enum
       : toCardState(nextState.state); // State (0-3) -> CardState
+    const effectiveLearningSteps = isLeech ? 0 : nextState.learning_steps;
 
     await this.prisma.$transaction([
       this.prisma.cardFSRSData.upsert({
@@ -527,6 +530,7 @@ export class StudyService {
           scheduledDays: nextState.scheduled_days,
           reps: nextState.reps,
           lapses: nextState.lapses,
+          learningSteps: effectiveLearningSteps,
           state: effectiveState,
           lastReview: nextState.last_review,
           due: effectiveDue,
@@ -540,6 +544,7 @@ export class StudyService {
           scheduledDays: nextState.scheduled_days,
           reps: nextState.reps,
           lapses: nextState.lapses,
+          learningSteps: effectiveLearningSteps,
           state: effectiveState,
           lastReview: nextState.last_review,
           due: effectiveDue,

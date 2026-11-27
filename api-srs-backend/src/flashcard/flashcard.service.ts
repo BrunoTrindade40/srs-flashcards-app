@@ -188,6 +188,7 @@ export class FlashcardService {
             scheduledDays: 0,
             reps: 0,
             lapses: 0,
+            learningSteps: 0,
             state: CardState.NEW, // Retorna ao estado primordial reconhecido pelo ts-fsrs
             lastReview: null,
             due: new Date(), // Enfileira instantaneamente para reaprendizado

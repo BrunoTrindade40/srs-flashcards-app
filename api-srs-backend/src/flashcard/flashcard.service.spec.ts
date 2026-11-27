@@ -222,6 +222,7 @@ describe('FlashcardService (Batch IA, UC16 & Leech RN07)', () => {
         scheduledDays: number;
         reps: number;
         lapses: number;
+        learningSteps: number;
         state: CardState;
         lastReview: null;
         due: Date;
@@ -231,6 +232,7 @@ describe('FlashcardService (Batch IA, UC16 & Leech RN07)', () => {
     expect(fsrsUpdateArgs.where).toEqual({ flashcardId: cardId, userId });
     expect(fsrsUpdateArgs.data.state).toBe(CardState.NEW);
     expect(fsrsUpdateArgs.data.lapses).toBe(0);
+    expect(fsrsUpdateArgs.data.learningSteps).toBe(0);
     expect(fsrsUpdateArgs.data.stability).toBe(0);
     expect(fsrsUpdateArgs.data.difficulty).toBe(0);
     expect(fsrsUpdateArgs.data.reps).toBe(0);

@@ -274,6 +274,7 @@ describe('StudyService — Leech Protection (RN07) em submitReview', () => {
       state: CardState.SUSPENDED,
       lapses: 8,
       reps: 15,
+      learningSteps: 0,
       stability: 1,
       difficulty: 8,
       elapsedDays: 0,
@@ -304,6 +305,7 @@ describe('StudyService — Leech Protection (RN07) em submitReview', () => {
       state: CardState.REVIEW,
       lapses: 7,
       reps: 14,
+      learningSteps: 0,
       stability: 4.5,
       difficulty: 6.2,
       elapsedDays: 1,
@@ -500,5 +502,147 @@ describe('StudyService — Telemetria Defensiva, Fadiga (RN08) e Streak', () => 
 
     expect(mockPrisma.flashcard.findFirst).not.toHaveBeenCalled();
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('StudyService — Progressão FSRS-6 e learningSteps (RN03)', () => {
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const flashcardId = '33333333-3333-4333-8333-333333333333';
+
+  interface CardFsrsUpsertFields {
+    stability: number;
+    difficulty: number;
+    elapsedDays: number;
+    scheduledDays: number;
+    reps: number;
+    lapses: number;
+    learningSteps: number;
+    state: CardState;
+    lastReview: Date | undefined;
+    due: Date;
+  }
+
+  let mockPrisma: {
+    flashcard: { findFirst: jest.Mock };
+    cardFSRSData: { findUnique: jest.Mock; upsert: jest.Mock };
+    user: { findUnique: jest.Mock; update: jest.Mock };
+    reviewLog: { count: jest.Mock; findFirst: jest.Mock; create: jest.Mock };
+    $transaction: jest.Mock;
+  };
+  let mockRollover: { getStudyDayBounds: jest.Mock };
+  let service: StudyService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+
+    mockPrisma = {
+      flashcard: {
+        findFirst: jest.fn().mockResolvedValue({ id: flashcardId }),
+      },
+      cardFSRSData: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({}),
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          fsrsWeights: null,
+          timezone: 'America/Sao_Paulo',
+          dailyRolloverTime: '04:00',
+          currentStreak: 1,
+          longestStreak: 1,
+          maxDailyReviews: 100,
+        }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      reviewLog: {
+        count: jest.fn().mockResolvedValue(0),
+        findFirst: jest.fn().mockResolvedValue({ id: 'log-today' }),
+        create: jest.fn().mockResolvedValue({}),
+      },
+      $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    };
+
+    mockRollover = {
+      getStudyDayBounds: jest.fn().mockReturnValue({
+        start: new Date('2026-11-27T07:00:00.000Z'),
+        end: new Date('2026-11-28T06:59:59.999Z'),
+      }),
+    };
+
+    service = new StudyService(
+      mockPrisma as unknown as PrismaService,
+      mockRollover as unknown as RolloverService,
+    );
+  });
+
+  it('deve persistir learningSteps=1 no 1º Rating.Good de um cartão NEW e graduar para CardState.REVIEW no 2º Rating.Good', async () => {
+    // 1ª revisão (NEW -> LEARNING step 1)
+    const firstResult = await service.submitReview(
+      userId,
+      flashcardId,
+      3,
+      2000,
+    );
+
+    expect(firstResult).toEqual({ state: CardState.LEARNING });
+
+    const upsertCalls = mockPrisma.cardFSRSData.upsert.mock
+      .calls as unknown[][];
+    const firstUpsertArgs = upsertCalls[0]?.[0] as {
+      create: CardFsrsUpsertFields;
+      update: CardFsrsUpsertFields;
+    };
+
+    expect(firstUpsertArgs.create.learningSteps).toBe(1);
+    expect(firstUpsertArgs.update.learningSteps).toBe(1);
+
+    // 2ª revisão intra-sessão utilizando exatamente o snapshot persistido na 1ª revisão
+    mockPrisma.cardFSRSData.findUnique.mockResolvedValueOnce({
+      id: 'fsrs-learning-1',
+      flashcardId,
+      userId,
+      stability: firstUpsertArgs.create.stability,
+      difficulty: firstUpsertArgs.create.difficulty,
+      elapsedDays: firstUpsertArgs.create.elapsedDays,
+      scheduledDays: firstUpsertArgs.create.scheduledDays,
+      reps: firstUpsertArgs.create.reps,
+      lapses: firstUpsertArgs.create.lapses,
+      learningSteps: firstUpsertArgs.create.learningSteps,
+      state: firstUpsertArgs.create.state,
+      lastReview: firstUpsertArgs.create.lastReview ?? new Date(),
+      due: firstUpsertArgs.create.due,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const secondResult = await service.submitReview(
+      userId,
+      flashcardId,
+      3,
+      2000,
+    );
+
+    expect(secondResult).toEqual({ state: CardState.REVIEW });
+
+    const secondUpsertArgs = upsertCalls[1]?.[0] as {
+      update: CardFsrsUpsertFields;
+    };
+    expect(secondUpsertArgs.update.learningSteps).toBe(0);
+    expect(secondUpsertArgs.update.scheduledDays).toBeGreaterThanOrEqual(1);
+  });
+
+  it('deve graduar diretamente de NEW para CardState.REVIEW com learningSteps=0 ao avaliar com Rating.Easy (4)', async () => {
+    const result = await service.submitReview(userId, flashcardId, 4, 1500);
+
+    expect(result).toEqual({ state: CardState.REVIEW });
+
+    const upsertCalls = mockPrisma.cardFSRSData.upsert.mock
+      .calls as unknown[][];
+    const upsertArgs = upsertCalls[0]?.[0] as {
+      create: CardFsrsUpsertFields;
+    };
+
+    expect(upsertArgs.create.learningSteps).toBe(0);
+    expect(upsertArgs.create.scheduledDays).toBeGreaterThanOrEqual(1);
   });
 });
