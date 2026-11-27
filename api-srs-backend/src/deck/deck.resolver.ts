@@ -2,6 +2,7 @@ import { UseGuards } from '@nestjs/common';
 import {
   Args,
   ID,
+  Int,
   Mutation,
   Parent,
   Query,
@@ -76,6 +77,17 @@ export class DeckResolver {
     }
     const count = await this.deckService.countFlashcards(deck.id);
     return { flashcards: count };
+  }
+
+  @ResolveField(() => Int, { name: 'dueCardsCount' })
+  async getDueCardsCount(
+    @Parent() deck: Deck,
+    @CurrentUser() user: User,
+  ): Promise<number> {
+    if (typeof deck.dueCardsCount === 'number') {
+      return deck.dueCardsCount;
+    }
+    return this.deckService.countDueFlashcards(user.id, deck.id);
   }
 
   @Mutation(() => Boolean, { name: 'enrollInDeck' })

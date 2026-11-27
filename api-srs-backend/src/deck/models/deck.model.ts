@@ -61,6 +61,13 @@ export class Deck {
   })
   _count?: DeckCount | null;
 
+  @Field(() => Int, {
+    defaultValue: 0,
+    description:
+      'Quantidade de flashcards elegíveis para estudo no ciclo diário atual (RN01/RN06/RN07)',
+  })
+  dueCardsCount!: number;
+
   // 🔴 CRÍTICO CORRIGIDO: Exposição da relação Flashcards para o GraphQL
   // A função de seta () => [Flashcard] resolve dependências circulares do TypeScript
   @Field(() => [Flashcard], {

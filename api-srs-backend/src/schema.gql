@@ -94,6 +94,7 @@ type Deck {
   """Timestamp da última modificação do registo"""
   updatedAt: DateTime!
   _count: DeckCount
+  dueCardsCount: Int!
 
   """Lista de flashcards pertencentes a este baralho"""
   flashcards: [Flashcard!]
