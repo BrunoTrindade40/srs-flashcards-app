@@ -5,7 +5,7 @@ Instituição: Universidade Vila Velha (UVV) — Sistemas de Informação
 Autor: Bruno Santos Trindade
 Orientador: Prof. Renato Sousa Botacim
 Título (TCC I): Desenvolvimento de uma aplicação web baseada em flashcards, recuperação ativa e repetição espaçada utilizando o motor estocástico FSRS
-Última consolidação: 2026-11-21
+Última consolidação: 2026-11-27
 ---
 
 Este documento conecta a documentação técnica versionada no repositório (`d:\code\srs-flashcards-app\`) ao acervo acadêmico mestre (`D:\Documentos - TCC\`), estabelecendo a fronteira oficial entre **Fase 1 (TCC I — Ativa)** e **Fases 2 e 3 (Stand By)**.
@@ -61,11 +61,12 @@ Este documento conecta a documentação técnica versionada no repositório (`d:
 
 ---
 
-## 3. Status da Auditoria Documental (`.docx` vs Repositório — 23/11/2026)
+## 3. Status da Auditoria Documental e Validação da Fase 1 (27/11/2026)
 
 1. **Terminologia do FSRS (Modelo Estocástico DSR):** ✅ Aplicado em `Tese.docx`, `Levantamento de Requisitos.docx` (`RN08`), `Texto Apresentação.docx` (Slide 4), `Definições.docx` (Seções 1 e 3) e `Fontes TCC - FlashCards.docx` *(restam apenas 2 limpezas residuais: linha 17 antiga em `Fontes TCC` e bloco legado `Fluxo de dados:` ao final de `Definições.docx`)*.
 2. **Referência cruzada do `RF16` e numeração das tabelas (`Tese.docx`):** ✅ Aplicado em `Levantamento de Requisitos.docx` (`RF16` → `RF15`) e `Tese.docx` (Tabelas 5–8). *(Atualizar Tabela 7 e Tabela 15 em `Tese.docx` após mover `RN04` para a Fase 2).*
 3. **Nomenclatura real do banco (`CardFSRSData`, `scheduledDays`, `due`, `isFatiguedReview`):** ✅ Aplicado em `Levantamento de Requisitos.docx` (`RNF04`, `RN05`, `RN08`), `Texto Apresentação.docx` (Slide 13) e `Definições.docx` (Seções 2–3; remover/atualizar bloco legado `Fluxo de dados:` e fórmula duplicada `O(log n)` em `Definições.docx`).
 4. **Conformidade visual de `UI02` (Header claro sem Footer global):** ✅ Aplicado em `Levantamento de Requisitos.docx`, `Tese.docx` (Resumo/Abstract), `Fontes TCC - FlashCards.docx` e `Documento 02`.
 5. **Decisão de escopo sobre `RN04` (`@nestjs/schedule`):** ✅ Movida oficialmente para a **Fase 2 (TCC II)** em `AGENTS.md`, `Documento 02`, `Documento 03` e neste índice *(pendente apenas alterar `Fase:` de `RN04` em `Levantamento de Requisitos.docx` e Tabelas 7/15 de `Tese.docx`)*.
-6. **Testes de integração do frontend:** ✅ `DeckDetails.spec.tsx` e `Dashboard.spec.tsx` atualizados e passando (4/4 ativos + `npm run build` com 0 erros).
+6. **Suítes automatizadas e builds (Backend e Frontend):** ✅ Backend com `8/8` suítes (**49/49 testes Jest**), `eslint` sem erros/warnings, `tsc --noEmit` e `npm run build` limpos; Frontend com `10/10` suítes ativas (**32/32 testes Vitest** + 1 `todo` Stand By), `npm run build` (`graphql-codegen` + `tsc -b` + `vite build`) e auditoria estática zerados.
+7. **Validação E2E manual no navegador (Fase 1 / MVP):** ✅ **8/8 cenários aprovados em 27/11/2026**, cobrindo login sem race condition (`RF01`), CRUD + preview AST Markdown/KaTeX em tema escuro (`RF02`, `RF03`, `RF10`, `UI05`), motor de estudo FSRS-6 com `learningSteps`, *Learn Ahead* e `Escape` global (`RF04`, `RF05`, `RN01`, `RN03`, `UI04`), ajustes de rollover (`RN06`) e largura uniforme `max-w-7xl` (`UI02`), *Leech Protection* (`RN07`) + reset `RN02` + botão padronizado `dueCardsCount`, recuperação de senha (`RF16`) e anonimização irreversível LGPD (`RF15`/`RNF08`) auditada via SQL direto no Supabase (`old_user=0`, `ghost_user=1`, transferência de `CardFSRSData`, `ReviewLog` e `Deck`, e logout limpo sem `403`).
