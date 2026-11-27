@@ -33,5 +33,4 @@ async function bootstrap() {
 bootstrap().catch((err) => {
   console.error('Erro fatal ao iniciar a aplicação:', err);
   process.exit(1);
-  // eslint-disable-next-line prettier/prettier
 });

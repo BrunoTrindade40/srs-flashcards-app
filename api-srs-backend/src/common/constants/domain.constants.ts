@@ -54,3 +54,17 @@ export const LGPD_ANONYMIZED_CONTENT = '[Conteúdo anonimizado — LGPD]' as con
 export const LGPD_ANONYMIZED_EMAIL_DOMAIN = 'invalid' as const;
 export const LGPD_TRANSACTION_TIMEOUT_MS = 15000 as const;
 
+// SSOT de Rate Limiting / Throttling no endpoint GraphQL (Base Canônica §17 / UI04)
+// Janela curta protege contra picos imediatos; janela média permite sessões rápidas de estudo via teclado.
+export const RATE_LIMIT_SHORT = {
+  name: 'short',
+  ttl: 10000,
+  limit: 25,
+} as const;
+
+export const RATE_LIMIT_MEDIUM = {
+  name: 'medium',
+  ttl: 60000,
+  limit: 100,
+} as const;
+
