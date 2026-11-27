@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { CardState, Flashcard as PrismaFlashcard } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RolloverService } from '../common/services/rollover.service';
@@ -334,5 +334,171 @@ describe('StudyService — Leech Protection (RN07) em submitReview', () => {
     expect(upsertArgs.update.due).toEqual(
       new Date('2099-12-31T23:59:59.999Z'),
     );
+  });
+});
+
+describe('StudyService — Telemetria Defensiva, Fadiga (RN08) e Streak', () => {
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const flashcardId = '33333333-3333-4333-8333-333333333333';
+
+  let mockPrisma: {
+    flashcard: { findFirst: jest.Mock };
+    cardFSRSData: { findUnique: jest.Mock; upsert: jest.Mock };
+    user: { findUnique: jest.Mock; update: jest.Mock };
+    reviewLog: { count: jest.Mock; findFirst: jest.Mock; create: jest.Mock };
+    $transaction: jest.Mock;
+  };
+  let mockRollover: { getStudyDayBounds: jest.Mock };
+  let service: StudyService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+
+    mockPrisma = {
+      flashcard: {
+        findFirst: jest.fn().mockResolvedValue({ id: flashcardId }),
+      },
+      cardFSRSData: {
+        // Simula cartão inédito (NEW) para exercitar criação limpa do primeiro registro FSRS
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({}),
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          fsrsWeights: null,
+          timezone: 'America/Sao_Paulo',
+          dailyRolloverTime: '04:00',
+          currentStreak: 4,
+          longestStreak: 4,
+          maxDailyReviews: 50,
+        }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      reviewLog: {
+        count: jest.fn().mockResolvedValue(10),
+        findFirst: jest.fn().mockResolvedValue({ id: 'log-today' }),
+        create: jest.fn().mockResolvedValue({}),
+      },
+      $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    };
+
+    mockRollover = {
+      getStudyDayBounds: jest.fn().mockReturnValue({
+        start: new Date('2026-11-26T07:00:00.000Z'),
+        end: new Date('2026-11-27T06:59:59.999Z'),
+      }),
+    };
+
+    service = new StudyService(
+      mockPrisma as unknown as PrismaService,
+      mockRollover as unknown as RolloverService,
+    );
+  });
+
+  it('deve aplicar grampo matemático de latência entre 0 e 60000 ms no ReviewLog (Base Canônica §1)', async () => {
+    // 1ª chamada: usuário deixou a aba aberta por mais de 3 minutos -> teto máximo 60000 ms
+    await service.submitReview(userId, flashcardId, 3, 185000);
+    // 2ª chamada: anomalia negativa de relógio/cliente -> piso mínimo 0 ms
+    await service.submitReview(userId, flashcardId, 3, -500);
+
+    const createCalls = mockPrisma.reviewLog.create.mock
+      .calls as unknown[][];
+    const firstLogArgs = createCalls[0]?.[0] as {
+      data: { reviewDurationMs: number };
+    };
+    const secondLogArgs = createCalls[1]?.[0] as {
+      data: { reviewDurationMs: number };
+    };
+
+    expect(firstLogArgs.data.reviewDurationMs).toBe(60000);
+    expect(secondLogArgs.data.reviewDurationMs).toBe(0);
+  });
+
+  it('deve sinalizar isFatiguedReview conforme maxDailyReviews para proteger o treino FSRS-6 (RN08)', async () => {
+    // Caso 1: atingiu exatamente o teto (50 >= 50) -> marca como revisão sob fadiga
+    mockPrisma.reviewLog.count.mockResolvedValueOnce(50);
+    await service.submitReview(userId, flashcardId, 3, 2500);
+
+    // Caso 2: abaixo do teto (49 < 50) -> revisão orgânica normal
+    mockPrisma.reviewLog.count.mockResolvedValueOnce(49);
+    await service.submitReview(userId, flashcardId, 3, 2500);
+
+    const createCalls = mockPrisma.reviewLog.create.mock
+      .calls as unknown[][];
+    const fatiguedLogArgs = createCalls[0]?.[0] as {
+      data: { isFatiguedReview: boolean };
+    };
+    const normalLogArgs = createCalls[1]?.[0] as {
+      data: { isFatiguedReview: boolean };
+    };
+
+    expect(fatiguedLogArgs.data.isFatiguedReview).toBe(true);
+    expect(normalLogArgs.data.isFatiguedReview).toBe(false);
+  });
+
+  it('deve incrementar currentStreak e atualizar longestStreak na primeira revisão do dia após estudar ontem', async () => {
+    // Ainda não estudou hoje (null), mas há registro no dia lógico anterior (ontem)
+    mockPrisma.reviewLog.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'log-yesterday' });
+
+    await service.submitReview(userId, flashcardId, 3, 2000);
+
+    const updateCalls = mockPrisma.user.update.mock.calls as unknown[][];
+    const updateArgs = updateCalls[0]?.[0] as {
+      data: {
+        totalXp: { increment: number };
+        currentStreak?: number;
+        longestStreak?: number;
+      };
+    };
+
+    expect(updateArgs.data).toEqual({
+      totalXp: { increment: 10 },
+      currentStreak: 5,
+      longestStreak: 5,
+    });
+  });
+
+  it('deve reiniciar currentStreak para 1 mantendo longestStreak quando houver quebra de sequência', async () => {
+    mockPrisma.user.findUnique.mockResolvedValueOnce({
+      fsrsWeights: null,
+      timezone: 'America/Sao_Paulo',
+      dailyRolloverTime: '04:00',
+      currentStreak: 7,
+      longestStreak: 12,
+      maxDailyReviews: 50,
+    });
+
+    // Não estudou hoje nem ontem -> quebra de hábito diário reinicia ofensiva atual para 1
+    mockPrisma.reviewLog.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+
+    await service.submitReview(userId, flashcardId, 3, 2000);
+
+    const updateCalls = mockPrisma.user.update.mock.calls as unknown[][];
+    const updateArgs = updateCalls[0]?.[0] as {
+      data: {
+        totalXp: { increment: number };
+        currentStreak?: number;
+        longestStreak?: number;
+      };
+    };
+
+    expect(updateArgs.data).toEqual({
+      totalXp: { increment: 10 },
+      currentStreak: 1,
+      longestStreak: 12,
+    });
+  });
+
+  it('deve rejeitar com ForbiddenException antes de tocar no banco quando rating estiver fora de 1..4', async () => {
+    await expect(
+      service.submitReview(userId, flashcardId, 5, 1500),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(mockPrisma.flashcard.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
   });
 });
