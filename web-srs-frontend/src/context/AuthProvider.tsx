@@ -40,16 +40,28 @@ export const AuthProvider: React.FC<PropsWithChildren> = ({ children }) => {
     };
   }, []);
 
-  // Delegação Estrita de Destruição (Regra 44)
+  // Delegação Estrita de Destruição (Base Canônica §1 e §43):
+  // Centraliza o encerramento no Supabase Auth e a limpeza da RAM do Apollo Client.
   const logout = useCallback(async (): Promise<void> => {
     try {
-      await supabase.auth.signOut();
-      await client.clearStore(); // Purga física e síncrona do cache GraphQL na RAM
+      const { error } = await supabase.auth.signOut();
+
+      // Logo após o Hard Delete LGPD da conta no backend, o servidor do Supabase Auth
+      // pode rejeitar o JWT antigo (401/403) porque o usuário não existe mais.
+      // Nesse cenário, forçamos o signOut local para limpar a sessão do navegador.
+      if (error) {
+        await supabase.auth.signOut({ scope: "local" });
+      }
     } catch (error: unknown) {
       if (error instanceof Error) {
         console.error("Falha no colapso sistêmico da sessão:", error.message);
       }
-      throw error; // Transfere o controle de falha visual para a UI invocadora
+      await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+    } finally {
+      // Purga física e síncrona do cache GraphQL na memória RAM (Base Canônica §1 e §43):
+      // O bloco `finally` garante que a RAM seja limpa incondicionalmente, mesmo que
+      // ocorra erro de rede ou resposta 401/403 após a exclusão da conta.
+      await client.clearStore();
     }
   }, []);
 

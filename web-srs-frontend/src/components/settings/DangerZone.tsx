@@ -1,44 +1,44 @@
 import React, { useState } from "react";
 import { useMutation } from "@apollo/client/react";
-import { useNavigate } from "react-router-dom"; // 1. Acoplamento de Navegação Declarativa
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import { useToast } from "../../hooks/useToast";
 import { ANONYMIZE_ME } from "../../lib/graphql/settings";
-import { client } from "../../lib/apollo";
 import type { DangerZoneProps } from "./DangerZone.types";
 
 export const DangerZone: React.FC<DangerZoneProps> = ({ onClose }) => {
   const { showToast } = useToast();
   const { logout } = useAuth();
-  const navigate = useNavigate(); // 2. Instanciação do hook do Router
+  const navigate = useNavigate();
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
   const [anonymizeMe, { loading: anonymizing }] = useMutation(ANONYMIZE_ME);
 
+  // Operação irreversível: exige bloqueio físico anti-Double Submit (`disabled={anonymizing}`,
+  // Base Canônica §16) e delega a purga da sessão/cache exclusivamente ao AuthProvider (§43).
   const handleDeleteAccount = async () => {
     try {
+      // 1. Executa a Anonimização Irreversível atômica no backend (PostgreSQL + Supabase Auth)
       await anonymizeMe();
 
-      // Purga a camada de memória local estritamente
-      await client.clearStore();
+      // 2. Delega encerramento da sessão e `client.clearStore()` para o AuthProvider (§43),
+      // garantindo que componentes visuais não acessem diretamente o cache GraphQL.
+      await logout();
 
       showToast(
         "Direito ao esquecimento exercido. Seus dados foram anonimizados irreversivelmente.",
         "success",
       );
 
-      try {
-        await logout();
-        onClose();
-        // 3. Destruição graciosa da árvore (Substitui o window.location forçado)
-        navigate("/", { replace: true });
-      } catch {
-        // 4. Fail-Safe com navegação estruturada SPA, protegendo o empilhamento do browser
-        navigate("/", { replace: true });
-      }
+      onClose();
+      // Substitui a entrada do histórico para impedir retorno à área autenticada via "Voltar"
+      navigate("/", { replace: true });
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        showToast(`Erro na deleção de conta: ${err.message}`, "error");
-      }
+      // Type Guard estrito + feedback obrigatório (Anti-Silent Fail — Base Canônica §2 e §16)
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Erro inesperado ao excluir a conta.";
+      showToast(`Erro na deleção de conta: ${message}`, "error");
     }
   };
 
@@ -67,7 +67,7 @@ export const DangerZone: React.FC<DangerZoneProps> = ({ onClose }) => {
               type="button"
               disabled={anonymizing}
               onClick={() => setShowConfirmDelete(false)}
-              className="w-full sm:w-auto px-3 py-2 bg-slate-800 text-slate-300 font-bold text-[11px] rounded-lg border border-slate-700 hover:bg-slate-700 transition-all cursor-pointer"
+              className="w-full sm:w-auto px-3 py-2 bg-slate-800 text-slate-300 font-bold text-[11px] rounded-lg border border-slate-700 hover:bg-slate-700 transition-all cursor-pointer disabled:opacity-50"
             >
               Cancelar
             </button>

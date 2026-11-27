@@ -48,3 +48,9 @@ export const DEFAULT_TIMEZONE = 'America/Sao_Paulo' as const;
 export const DEFAULT_ROLLOVER_TIME = '04:00' as const;
 export const ROLLOVER_TIME_REGEX = /^([0-1]?[0-9]|2[0-3]):([0-5][0-9])$/;
 
+// SSOT de conformidade LGPD (RF15 / RNF08 / Base Canônica §41)
+// O TLD ".invalid" é reservado pela RFC 2606, garantindo que o e-mail sintético nunca exista.
+export const LGPD_ANONYMIZED_CONTENT = '[Conteúdo anonimizado — LGPD]' as const;
+export const LGPD_ANONYMIZED_EMAIL_DOMAIN = 'invalid' as const;
+export const LGPD_TRANSACTION_TIMEOUT_MS = 15000 as const;
+
