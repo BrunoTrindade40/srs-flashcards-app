@@ -1,6 +1,10 @@
 import { useNavigate } from "react-router-dom";
 // 🔵 SUGESTÃO: Injeção do React para tipagem do FC
 import React from "react";
+import {
+  getStudyButtonState,
+  STUDY_BUTTON_VARIANT_CLASSES,
+} from "../domain/studyButton";
 import type { DeckHeaderProps } from "./DeckHeader.types";
 
 export const DeckHeader: React.FC<DeckHeaderProps> = ({
@@ -9,12 +13,16 @@ export const DeckHeader: React.FC<DeckHeaderProps> = ({
   description,
   isArchived,
   flashcardsCount,
+  dueCardsCount,
   onToggleArchive,
   onEditDeck,
   onDeleteDeck,
   onCreateCard,
+  // [STAND BY - FASE 3 / RF13]
+  // onGenerateWithAi,
 }: DeckHeaderProps) => {
   const navigate = useNavigate();
+  const studyButton = getStudyButtonState(flashcardsCount, dueCardsCount);
 
   return (
     <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-slate-800 pb-6 gap-4">
@@ -54,17 +62,31 @@ export const DeckHeader: React.FC<DeckHeaderProps> = ({
         </p>
       </div>
 
-      <div className="flex gap-3 w-full md:w-auto">
+      <div className="flex flex-wrap gap-3 w-full md:w-auto">
         <button
           onClick={() => navigate(`/study/${deckId}`)}
-          disabled={flashcardsCount === 0}
-          className="flex-1 md:flex-none px-5 py-2.5 font-bold rounded-lg transition-colors shadow-md bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer disabled:opacity-50"
+          disabled={studyButton.disabled || isArchived}
+          className={`flex-1 md:flex-none px-5 py-2.5 font-bold rounded-lg transition-colors ${
+            isArchived
+              ? "bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed"
+              : STUDY_BUTTON_VARIANT_CLASSES[studyButton.variant]
+          }`}
         >
-          Iniciar Estudo
+          {studyButton.label}
         </button>
+        {/* [STAND BY - FASE 3 / RF13]: Geração de Flashcards com IA fora do escopo da Fase 1 (MVP)
+        <button
+          onClick={onGenerateWithAi}
+          disabled={isArchived}
+          className="flex-1 md:flex-none px-5 py-2.5 bg-indigo-500/15 text-indigo-300 font-bold rounded-lg hover:bg-indigo-500/25 border border-indigo-500/40 transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+        >
+          ✨ Gerar com IA
+        </button>
+        */}
         <button
           onClick={onCreateCard}
-          className="flex-1 md:flex-none px-5 py-2.5 bg-slate-800 text-slate-200 font-bold rounded-lg hover:bg-slate-700 border border-slate-700 transition-colors cursor-pointer shadow-sm"
+          disabled={isArchived}
+          className="flex-1 md:flex-none px-5 py-2.5 bg-slate-800 text-slate-200 font-bold rounded-lg hover:bg-slate-700 border border-slate-700 transition-colors cursor-pointer shadow-sm disabled:opacity-50"
         >
           + Criar Card
         </button>

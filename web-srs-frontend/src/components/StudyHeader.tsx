@@ -6,8 +6,9 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
   onExit,
 }) => (
   // UI02: Restauração da âncora off-white/branca mantendo-se estritamente ao Flexbox
+  // Alinhado em `max-w-7xl` com o `Header.tsx` para evitar deslocamento lateral da logo entre telas
   <header className="w-full bg-white border-b border-slate-200 px-4 py-3 shadow-sm shrink-0 z-40">
-    <div className="max-w-4xl mx-auto flex items-center justify-between gap-4">
+    <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
       {/* Elemento de Identidade Estática (Dumb Terminal Anchor) */}
       <div className="flex items-center gap-2 select-none">
         <span className="text-2xl">🧠</span>

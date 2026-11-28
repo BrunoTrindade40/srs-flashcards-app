@@ -10,6 +10,7 @@ import type { StudySessionCoreProps } from "./StudySession.types";
 
 const StudySessionCore: React.FC<StudySessionCoreProps> = ({ deckId }) => {
   const navigate = useNavigate();
+
   const {
     currentCard,
     nextCard,
@@ -20,24 +21,23 @@ const StudySessionCore: React.FC<StudySessionCoreProps> = ({ deckId }) => {
     handleExit,
   } = useStudyEngine(deckId);
 
-  // Delegação do rastreio de teclado com proteção via Guard Clause
   useStudyKeyboard({
     showAnswer: isFlipped,
     onShowAnswer: handleShowAnswer,
     onRate: handleRating,
     onExit: handleExit,
-    disabled: currentCard === null, // Refatorado para booleano absoluto
+    disabled: currentCard === null,
   });
 
   const isSessionExhausted = currentCard === null || totalCards === 0;
 
-  // Inversão de Controle Arquitetural (Padrão DRY e Flexbox)
   return (
     <div className="min-h-screen w-full flex flex-col bg-slate-950">
       <StudyHeader
         totalCards={isSessionExhausted ? 0 : totalCards}
         onExit={handleExit}
       />
+
       <main className="flex-1 flex flex-col items-center justify-center p-4 relative overflow-hidden">
         {isSessionExhausted ? (
           <div className="flex flex-col items-center text-center gap-5 animate-fadeIn">
@@ -66,17 +66,11 @@ const StudySessionCore: React.FC<StudySessionCoreProps> = ({ deckId }) => {
               isFlipped={isFlipped}
               onShowAnswer={handleShowAnswer}
             />
-            {/* isFlipped é tipado como boolean strict, portanto a avaliação é segura */}
+
             {isFlipped && <StudyControls onRate={handleRating} />}
           </div>
         )}
 
-        {/* 
-          ALERTA CORRIGIDO: Aplicação do Padrão Booleano Absoluto.
-          A validação explícita 'nextCard !== null' blinda o JSX contra vazamento 
-          da referência do objeto no React 19 e assegura o Type Guard do TypeScript 
-          para o acesso subsequente a 'nextCard.frontContent'.
-        */}
         {isSessionExhausted === false && nextCard !== null && (
           <div
             aria-hidden="true"
@@ -92,7 +86,6 @@ const StudySessionCore: React.FC<StudySessionCoreProps> = ({ deckId }) => {
 
 export const StudySession: React.FC = () => {
   const { deckId } = useParams<{ deckId: string }>();
-  // Asserção de fallback seguro sem Non-null Assertion (!)
   const resolvedDeckId = deckId ?? "";
 
   return (
@@ -101,7 +94,7 @@ export const StudySession: React.FC = () => {
         <div className="flex flex-col items-center justify-center min-h-screen w-full bg-slate-950 gap-4">
           <div className="text-amber-500 text-4xl animate-pulse">🧠</div>
           <div className="text-slate-400 font-medium text-sm animate-pulse tracking-wider uppercase">
-            Sincronizando Rede Neural...
+            Sincronizando Motor Estocástico...
           </div>
         </div>
       }

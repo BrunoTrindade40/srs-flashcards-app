@@ -119,16 +119,22 @@ export const CreateFlashcardModal: React.FC<CreateFlashcardModalProps> = ({
               </div>
             </div>
           ) : (
-            /* UI05 - Modo de Curadoria Visual (Preview do AST) */
+            /* UI05 - Modo de Curadoria Visual (Preview do AST)
+             * O Tailwind Typography (`prose`) usa cores de tema claro por padrão;
+             * em superfícies escuras (`bg-slate-950`) é obrigatório aplicar `prose-invert`
+             * e `[&_.katex]:text-slate-100` para garantir contraste legível em texto, negrito e LaTeX. */
             <div className="flex flex-col md:flex-row gap-6 w-full flex-1">
               <div className="flex flex-col flex-1 gap-2 bg-slate-950 p-5 rounded-xl border border-slate-800 min-h-48 overflow-y-auto">
                 <span className="text-xs font-bold text-amber-500 uppercase tracking-wider border-b border-slate-800/80 pb-2 mb-1">
                   Frente (Preview AST)
                 </span>
                 {front.trim() ? (
-                  <MarkdownRenderer content={front} />
+                  <MarkdownRenderer
+                    content={front}
+                    className="text-slate-200 prose-invert prose-amber [&_.katex]:text-slate-100"
+                  />
                 ) : (
-                  <span className="text-xs text-slate-600 italic">
+                  <span className="text-xs text-slate-500 italic">
                     Nenhum conteúdo digitado para a frente.
                   </span>
                 )}
@@ -138,9 +144,12 @@ export const CreateFlashcardModal: React.FC<CreateFlashcardModalProps> = ({
                   Verso (Preview AST)
                 </span>
                 {back.trim() ? (
-                  <MarkdownRenderer content={back} />
+                  <MarkdownRenderer
+                    content={back}
+                    className="text-slate-200 prose-invert prose-amber [&_.katex]:text-slate-100"
+                  />
                 ) : (
-                  <span className="text-xs text-slate-600 italic">
+                  <span className="text-xs text-slate-500 italic">
                     Nenhum conteúdo digitado para o verso.
                   </span>
                 )}

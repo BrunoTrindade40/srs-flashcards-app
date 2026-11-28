@@ -1,5 +1,9 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
+import {
+  getStudyButtonState,
+  STUDY_BUTTON_VARIANT_CLASSES,
+} from "../domain/studyButton";
 import type { DashboardDeckListProps } from "./DashboardDeckList.types";
 
 export const DashboardDeckList: React.FC<DashboardDeckListProps> = ({
@@ -41,6 +45,10 @@ export const DashboardDeckList: React.FC<DashboardDeckListProps> = ({
           <div className="flex flex-col gap-3">
             {activeDecks.map((deck) => {
               const cardCount = deck._count?.flashcards ?? 0;
+              const studyButton = getStudyButtonState(
+                cardCount,
+                deck.dueCardsCount ?? 0,
+              );
 
               return (
                 <div
@@ -69,10 +77,10 @@ export const DashboardDeckList: React.FC<DashboardDeckListProps> = ({
                     </button>
                     <button
                       onClick={() => navigate(`/study/${deck.id}`)}
-                      disabled={cardCount === 0}
-                      className="flex-1 md:flex-none px-5 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-bold text-xs rounded-xl transition-all shadow-md cursor-pointer"
+                      disabled={studyButton.disabled}
+                      className={`flex-1 md:flex-none px-5 py-2 font-bold text-xs rounded-xl transition-all ${STUDY_BUTTON_VARIANT_CLASSES[studyButton.variant]}`}
                     >
-                      Estudar
+                      {studyButton.label}
                     </button>
                   </div>
                 </div>

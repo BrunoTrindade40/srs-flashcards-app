@@ -4,11 +4,11 @@ import type { Reference } from "@apollo/client/core";
 import {
   DELETE_DECK,
   GET_DECK_DETAILS,
-  UPDATE_DECK,
+  TOGGLE_DECK_ARCHIVE,
 } from "../lib/graphql/deck";
 import { REMOVE_FLASHCARD, UPDATE_FLASHCARD } from "../lib/graphql/flashcard";
 import { useToast } from "./useToast";
-import type { GetDeckDetailsQuery } from "../gql/graphql";
+import type { CardState, GetDeckDetailsQuery } from "../gql/graphql";
 
 type QueryDeck = NonNullable<GetDeckDetailsQuery["deck"]>;
 export type FlashcardItem = NonNullable<QueryDeck["flashcards"]>[number];
@@ -18,6 +18,9 @@ export interface EditingCardState {
   frontContent: string;
   backContent: string;
   sourceContext: string | null;
+  aiModelSource: string | null;
+  isEditedAfterAi: boolean;
+  state: CardState;
 }
 
 const CARDS_PER_PAGE = 20;
@@ -33,7 +36,7 @@ export function useDeckDetails(deckId: string | null) {
   });
 
   const deck = data?.deck ?? null;
-  const allFlashcards = deck?.flashcards ?? [];
+  const allFlashcards = useMemo(() => deck?.flashcards ?? [], [deck?.flashcards]);
   const totalCount = allFlashcards.length;
 
   // 🟢 CORRIGIDO: Mapeamento defensivo com memoização.
@@ -45,6 +48,10 @@ export function useDeckDetails(deckId: string | null) {
       frontContent: card.frontContent,
       backContent: card.backContent,
       sourceContext: card.sourceContext ?? null,
+      aiModelSource: card.aiModelSource ?? null,
+      isEditedAfterAi: card.isEditedAfterAi,
+      // Garantia defensiva: cartões recém-criados sem registro prévio iniciam como NEW
+      state: card.state ?? "NEW",
     }));
   }, [allFlashcards, visibleCount]);
 
@@ -57,7 +64,7 @@ export function useDeckDetails(deckId: string | null) {
   const [removeFlashcard] = useMutation(REMOVE_FLASHCARD);
   const [updateFlashcard] = useMutation(UPDATE_FLASHCARD);
   const [deleteDeck, { loading: deletingDeck }] = useMutation(DELETE_DECK);
-  const [updateDeck] = useMutation(UPDATE_DECK);
+  const [toggleDeckArchive] = useMutation(TOGGLE_DECK_ARCHIVE);
 
   // Extração Primitiva para proteção de referência (Regra 14)
   const isArchived = deck?.isArchived ?? false;
@@ -65,17 +72,18 @@ export function useDeckDetails(deckId: string | null) {
   const deckDescription = deck?.description ?? null;
   const deckSourceLanguage = deck?.sourceLanguage ?? null;
   const deckTargetLanguage = deck?.targetLanguage ?? null;
+  const deckDueCardsCount = deck?.dueCardsCount ?? 0;
 
   const handleToggleArchive = useCallback(async (): Promise<boolean> => {
     if (!deckId) return false;
     try {
-      await updateDeck({
-        variables: {
-          data: { id: deckId, isArchived: !isArchived },
-        },
+      // RF02: utiliza a mutation dedicada `toggleDeckArchive`, que recalcula `dueCardsCount`
+      // no backend e não depende do filtro `isArchived: false`.
+      await toggleDeckArchive({
+        variables: { id: deckId },
         optimisticResponse: {
           __typename: "Mutation",
-          updateDeck: {
+          toggleDeckArchive: {
             __typename: "Deck",
             id: deckId,
             title: deckTitle,
@@ -83,6 +91,7 @@ export function useDeckDetails(deckId: string | null) {
             sourceLanguage: deckSourceLanguage,
             targetLanguage: deckTargetLanguage,
             isArchived: !isArchived,
+            dueCardsCount: !isArchived ? 0 : deckDueCardsCount,
           },
         },
       });
@@ -106,7 +115,8 @@ export function useDeckDetails(deckId: string | null) {
     deckDescription,
     deckSourceLanguage,
     deckTargetLanguage,
-    updateDeck,
+    deckDueCardsCount,
+    toggleDeckArchive,
     showToast,
   ]);
 
@@ -117,9 +127,25 @@ export function useDeckDetails(deckId: string | null) {
       backContent: string,
       sourceContext: string | null,
       resetProgress: boolean,
+      aiModelSource: string | null,
+      isEditedAfterAi: boolean,
+      currentState: CardState,
+      hasContentChanged: boolean,
     ): void => {
-      // Retorno alterado para void (Fire and Forget)
-      // Removida a Promise e o async
+      // Retorno alterado para void (Fire and Forget — Optimistic UI)
+      const nextEditedAfterAi = aiModelSource !== null ? true : isEditedAfterAi;
+      // RN07 (Leech Protection): editar Frente ou Verso de um cartão SUSPENDED
+      // obriga reativação para NEW tanto no optimisticResponse quanto no payload do backend.
+      const willReactivateLeech =
+        currentState === "SUSPENDED" && hasContentChanged;
+      const effectiveResetProgress = resetProgress || willReactivateLeech;
+      const optimisticState: CardState = effectiveResetProgress
+        ? "NEW"
+        : currentState;
+      const shouldIncrementDueCount =
+        effectiveResetProgress &&
+        (currentState === "SUSPENDED" || currentState === "REVIEW");
+
       updateFlashcard({
         variables: {
           data: {
@@ -127,7 +153,7 @@ export function useDeckDetails(deckId: string | null) {
             frontContent,
             backContent,
             sourceContext,
-            resetProgress,
+            resetProgress: effectiveResetProgress,
           },
         },
         // SUGESTÃO APLICADA: UI Otimista para Edição de Flashcards
@@ -141,7 +167,30 @@ export function useDeckDetails(deckId: string | null) {
             sourceContext: sourceContext ?? null,
             imageUrl: null, // MVP Fase 1: Injeção segura de nulidade para mídias
             audioUrl: null, // MVP Fase 1
+            aiModelSource,
+            isEditedAfterAi: nextEditedAfterAi,
+            state: optimisticState,
           },
+        },
+        update(cache) {
+          if (!shouldIncrementDueCount || !deckId) return;
+          const normalizedDeckId = cache.identify({
+            id: deckId,
+            __typename: "Deck",
+          });
+          if (!normalizedDeckId) return;
+
+          cache.modify({
+            id: normalizedDeckId,
+            fields: {
+              // Cartão reativado (SUSPENDED -> NEW) ou resetado (REVIEW -> NEW) volta à fila de hoje
+              dueCardsCount(existingCount: unknown = 0) {
+                return typeof existingCount === "number"
+                  ? existingCount + 1
+                  : 1;
+              },
+            },
+          });
         },
       }).catch((err: unknown) => {
         // Regra 16: Tratamento de Rollback Otimista
@@ -153,10 +202,15 @@ export function useDeckDetails(deckId: string | null) {
         }
       });
 
-      // Interface avança em 0ms
-      showToast("Cartão atualizado com sucesso!", "success");
+      // Interface avança em 0ms com feedback contextual de reativação quando aplicável
+      showToast(
+        willReactivateLeech
+          ? "Cartão reformulado e reativado para revisão!"
+          : "Cartão atualizado com sucesso!",
+        "success",
+      );
     },
-    [updateFlashcard, showToast],
+    [deckId, updateFlashcard, showToast],
   );
 
   const handleConfirmDeleteCard = useCallback(
@@ -177,6 +231,46 @@ export function useDeckDetails(deckId: string | null) {
               id: cardId,
               __typename: "Flashcard",
             });
+
+            if (deckId) {
+              const normalizedDeckId = cache.identify({
+                id: deckId,
+                __typename: "Deck",
+              });
+
+              if (normalizedDeckId) {
+                cache.modify({
+                  id: normalizedDeckId,
+                  fields: {
+                    dueCardsCount(existingCount: unknown = 0, { readField }) {
+                      if (typeof existingCount !== "number") {
+                        return existingCount;
+                      }
+
+                      const deckRefs = readField("flashcards");
+                      const targetRef = Array.isArray(deckRefs)
+                        ? deckRefs.find(
+                            (ref) => readField("id", ref) === cardId,
+                          )
+                        : undefined;
+                      const cardState = targetRef
+                        ? readField("state", targetRef)
+                        : null;
+
+                      const wasLikelyInQueue =
+                        cardState === "NEW" ||
+                        cardState === "LEARNING" ||
+                        cardState === "RELEARNING";
+
+                      return wasLikelyInQueue
+                        ? Math.max(0, existingCount - 1)
+                        : existingCount;
+                    },
+                  },
+                });
+              }
+            }
+
             cache.evict({ id: normalizedId });
             cache.gc(); // Garbage Collection síncrono limpa a referência fantasma na hora
           },
@@ -193,7 +287,7 @@ export function useDeckDetails(deckId: string | null) {
         return false;
       }
     },
-    [removeFlashcard, showToast],
+    [deckId, removeFlashcard, showToast],
   );
 
   const handleConfirmDeleteDeck = useCallback(async (): Promise<boolean> => {
@@ -237,6 +331,7 @@ export function useDeckDetails(deckId: string | null) {
     loading,
     error,
     visibleFlashcards,
+    totalCount,
     hasMore,
     handleLoadMore,
     deletingDeck,

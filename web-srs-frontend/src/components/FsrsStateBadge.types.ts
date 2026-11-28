@@ -1,3 +1,5 @@
+import type { CardState } from "../gql/graphql";
+
 export interface FsrsStateBadgeProps {
-  rawState: number | null | undefined;
+  rawState: CardState | string | null | undefined;
 }

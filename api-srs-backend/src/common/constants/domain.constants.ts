@@ -22,3 +22,58 @@ export const ENROLLMENT_STATUS = {
   PAUSED: 'PAUSED',
   DROPPED: 'DROPPED',
 } as const;
+
+// SSOT de validação de domínio compartilhada com o frontend (validators.ts)
+export const FLASHCARD_LIMITS = {
+  FRONT_MIN: 2,
+  FRONT_MAX: 2000,
+  BACK_MIN: 2,
+  BACK_MAX: 3000,
+  SOURCE_CONTEXT_MAX: 255,
+} as const;
+
+// SSOT de geração automatizada de flashcards via Gemini API (RF13 / UC16)
+export const AI_GENERATION_LIMITS = {
+  SOURCE_TEXT_MIN: 20,
+  SOURCE_TEXT_MAX: 15000,
+  MIN_CARDS: 1,
+  MAX_CARDS: 15,
+  DEFAULT_CARDS: 5,
+} as const;
+
+export const GEMINI_FLASHCARD_MODEL = 'gemini-4-hydrogen' as const;
+
+// SSOT de sincronização temporal e virada de ciclo de estudo (RN06)
+export const DEFAULT_TIMEZONE = 'America/Sao_Paulo' as const;
+export const DEFAULT_ROLLOVER_TIME = '04:00' as const;
+export const ROLLOVER_TIME_REGEX = /^([0-1]?[0-9]|2[0-3]):([0-5][0-9])$/;
+
+// SSOT de limites cognitivos diários compartilhada com o frontend (validators.ts / RN01)
+// `DAILY_NEW_MIN = 0` permite pausar cartões novos para esvaziar filas de atrasados sem sobrecarga.
+export const USER_SETTINGS_LIMITS = {
+  DAILY_NEW_MIN: 0,
+  DAILY_NEW_MAX: 500,
+  MAX_REVIEWS_MIN: 10,
+  MAX_REVIEWS_MAX: 2000,
+} as const;
+
+// SSOT de conformidade LGPD (RF15 / RNF08 / Base Canônica §41)
+// O TLD ".invalid" é reservado pela RFC 2606, garantindo que o e-mail sintético nunca exista.
+export const LGPD_ANONYMIZED_CONTENT = '[Conteúdo anonimizado — LGPD]' as const;
+export const LGPD_ANONYMIZED_EMAIL_DOMAIN = 'invalid' as const;
+export const LGPD_TRANSACTION_TIMEOUT_MS = 15000 as const;
+
+// SSOT de Rate Limiting / Throttling no endpoint GraphQL (Base Canônica §17 / UI04)
+// Janela curta protege contra picos imediatos; janela média permite sessões rápidas de estudo via teclado.
+export const RATE_LIMIT_SHORT = {
+  name: 'short',
+  ttl: 10000,
+  limit: 25,
+} as const;
+
+export const RATE_LIMIT_MEDIUM = {
+  name: 'medium',
+  ttl: 60000,
+  limit: 100,
+} as const;
+

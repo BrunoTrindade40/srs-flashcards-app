@@ -9,6 +9,7 @@ export const GET_MY_DECKS = graphql(`
       sourceLanguage
       targetLanguage
       isArchived
+      dueCardsCount
       _count {
         flashcards
       }
@@ -25,11 +26,15 @@ export const GET_DECK_DETAILS = graphql(`
       sourceLanguage
       targetLanguage
       isArchived
+      dueCardsCount
       flashcards {
         id
         frontContent
         backContent
         sourceContext
+        aiModelSource
+        isEditedAfterAi
+        state
       }
     }
   }
@@ -44,6 +49,7 @@ export const CREATE_DECK = graphql(`
       sourceLanguage
       targetLanguage
       isArchived
+      dueCardsCount
       _count {
         flashcards
       }
@@ -60,6 +66,20 @@ export const UPDATE_DECK = graphql(`
       sourceLanguage
       targetLanguage
       isArchived
+    }
+  }
+`);
+
+export const TOGGLE_DECK_ARCHIVE = graphql(`
+  mutation ToggleDeckArchive($id: ID!) {
+    toggleDeckArchive(id: $id) {
+      id
+      title
+      description
+      sourceLanguage
+      targetLanguage
+      isArchived
+      dueCardsCount
     }
   }
 `);

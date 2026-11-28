@@ -1,24 +1,48 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { CardState, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ANONYMIZED_PAYLOAD, ENROLLMENT_STATUS } from '../common/constants/domain.constants';
+import {
+  ANONYMIZED_PAYLOAD,
+  DEFAULT_ROLLOVER_TIME,
+  DEFAULT_TIMEZONE,
+  ENROLLMENT_STATUS,
+} from '../common/constants/domain.constants';
+import { RolloverService } from '../common/services/rollover.service';
 import { CreateDeckInput } from './dto/create-deck.input';
 import { UpdateDeckInput } from './dto/update-deck.input';
 
 @Injectable()
 export class DeckService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly rolloverService: RolloverService,
+  ) {}
 
   async findMyDecks(userId: string) {
-    return this.prisma.deck.findMany({
+    const decks = await this.prisma.deck.findMany({
       where: {
-        isArchived: false,
-        enrollments: {
-          some: {
-            userId: userId,
-            status: 'ACTIVE',
+        OR: [
+          {
+            // RF02: o criador visualiza seus baralhos ativos e arquivados para poder gerenciá-los/desarquivá-los
+            creatorId: userId,
+            enrollments: {
+              some: {
+                userId: userId,
+                status: ENROLLMENT_STATUS.ACTIVE,
+              },
+            },
           },
-        },
+          {
+            // Baralhos de terceiros (futura Fase 3) permanecem visíveis apenas enquanto ativos
+            isArchived: false,
+            enrollments: {
+              some: {
+                userId: userId,
+                status: ENROLLMENT_STATUS.ACTIVE,
+              },
+            },
+          },
+        ],
       },
       include: {
         _count: {
@@ -29,38 +53,71 @@ export class DeckService {
       },
       orderBy: { updatedAt: 'desc' },
     });
+
+    // Calcula fila do dia apenas para baralhos ativos; baralhos arquivados sempre têm 0 cartões elegíveis
+    const activeDeckIds = decks
+      .filter((deck) => !deck.isArchived)
+      .map((deck) => deck.id);
+    const dueCounts = await this.computeDueCountsByDeck(userId, activeDeckIds);
+
+    return decks.map((deck) => ({
+      ...deck,
+      dueCardsCount: deck.isArchived ? 0 : (dueCounts.get(deck.id) ?? 0),
+    }));
   }
 
   async findById(id: string, userId: string) {
     const deck = await this.prisma.deck.findFirst({
-      where: { 
-         id,
-         isArchived: false,
+      where: {
+        id,
         OR: [
-          { creatorId: userId },                                   
-          { enrollments: { some: { userId, status: 'ACTIVE' } } }, 
-          { isPublic: true }                                       
-        ]
+          // RF02: permite ao criador abrir baralhos arquivados para gerenciar/desarquivar
+          { creatorId: userId },
+          {
+            isArchived: false,
+            OR: [
+              {
+                enrollments: {
+                  some: { userId, status: ENROLLMENT_STATUS.ACTIVE },
+                },
+              },
+              { isPublic: true },
+            ],
+          },
+        ],
       },
       include: {
         flashcards: {
           where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
           orderBy: { createdAt: 'desc' },
+          // RNF04 (Opção A): limite defensivo alinhado a FlashcardService.getFlashcardsByDeck
+          take: 1000,
         },
         _count: {
-          select: { flashcards: { where: { frontContent: { not: ANONYMIZED_PAYLOAD } } } },
+          select: {
+            flashcards: { where: { frontContent: { not: ANONYMIZED_PAYLOAD } } },
+          },
         },
       },
     });
 
     if (!deck) {
-      throw new NotFoundException('Baralho não encontrado, privado ou acesso negado.');
+      throw new NotFoundException(
+        'Baralho não encontrado, privado ou acesso negado.',
+      );
     }
-    return deck;
+
+    const dueCounts = deck.isArchived
+      ? new Map<string, number>()
+      : await this.computeDueCountsByDeck(userId, [deck.id]);
+    return {
+      ...deck,
+      dueCardsCount: deck.isArchived ? 0 : (dueCounts.get(deck.id) ?? 0),
+    };
   }
 
   async create(data: CreateDeckInput, userId: string) {
-    return this.prisma.deck.create({
+    const createdDeck = await this.prisma.deck.create({
       data: {
         ...data,
         creatorId: userId,
@@ -79,6 +136,11 @@ export class DeckService {
         },
       },
     });
+
+    return {
+      ...createdDeck,
+      dueCardsCount: 0,
+    };
   }
 
   /**
@@ -87,21 +149,32 @@ export class DeckService {
    */
   async update(data: UpdateDeckInput, userId: string) {
     const deck = await this.findById(data.id, userId);
-         
+
     if (deck.creatorId !== userId) {
-      throw new ForbiddenException('Acesso Negado: Apenas o criador pode alterar o baralho.');
+      throw new ForbiddenException(
+        'Acesso Negado: Apenas o criador pode alterar o baralho.',
+      );
     }
 
     const { id, ...updateData } = data;
     const payload: Prisma.DeckUpdateInput = { ...updateData };
 
-    return this.prisma.deck.update({
+    const updatedDeck = await this.prisma.deck.update({
       where: { id },
       data: payload,
       include: {
-        _count: { select: { flashcards: { where: { frontContent: { not: ANONYMIZED_PAYLOAD } } } } },
+        _count: {
+          select: {
+            flashcards: { where: { frontContent: { not: ANONYMIZED_PAYLOAD } } },
+          },
+        },
       },
     });
+
+    return {
+      ...updatedDeck,
+      dueCardsCount: deck.dueCardsCount,
+    };
   }
 
   /**
@@ -111,30 +184,47 @@ export class DeckService {
   async toggleArchive(deckId: string, userId: string) {
     // Zero Trust: Ignora o 'isArchived' false no findFirst para encontrar mesmo os arquivados
     const deck = await this.prisma.deck.findFirst({
-        where: { id: deckId, creatorId: userId }
+      where: { id: deckId, creatorId: userId },
     });
 
     if (!deck) {
-      throw new ForbiddenException('Baralho não encontrado ou você não possui direitos de autor para arquivá-lo.');
+      throw new ForbiddenException(
+        'Baralho não encontrado ou você não possui direitos de autor para arquivá-lo.',
+      );
     }
 
-    return this.prisma.deck.update({
+    const updatedDeck = await this.prisma.deck.update({
       where: { id: deckId },
       data: { isArchived: !deck.isArchived },
       include: {
-        _count: { select: { flashcards: { where: { frontContent: { not: ANONYMIZED_PAYLOAD } } } } },
+        _count: {
+          select: {
+            flashcards: { where: { frontContent: { not: ANONYMIZED_PAYLOAD } } },
+          },
+        },
       },
     });
+
+    const dueCardsCount = updatedDeck.isArchived
+      ? 0
+      : await this.countDueFlashcards(userId, deckId);
+
+    return {
+      ...updatedDeck,
+      dueCardsCount,
+    };
   }
 
   async remove(id: string, userId: string): Promise<boolean> {
     // Usamos findFirst direto para contornar o bloqueio de "isArchived: false" no findById
     const deck = await this.prisma.deck.findFirst({
-        where: { id, creatorId: userId }
+      where: { id, creatorId: userId },
     });
-         
+
     if (!deck) {
-      throw new ForbiddenException('Acesso Negado: Baralho inexistente ou permissão insuficiente.');
+      throw new ForbiddenException(
+        'Acesso Negado: Baralho inexistente ou permissão insuficiente.',
+      );
     }
 
     await this.prisma.deck.delete({ where: { id } });
@@ -145,6 +235,140 @@ export class DeckService {
     return this.prisma.flashcard.count({
       where: { deckId, frontContent: { not: ANONYMIZED_PAYLOAD } },
     });
+  }
+
+  /**
+   * Calcula a quantidade de flashcards elegíveis hoje para um único baralho,
+   * espelhando integralmente a política SSOT de `StudyService.dueFlashcards` (RN01/RN06/RN07).
+   */
+  async countDueFlashcards(userId: string, deckId: string): Promise<number> {
+    const dueCounts = await this.computeDueCountsByDeck(userId, [deckId]);
+    return dueCounts.get(deckId) ?? 0;
+  }
+
+  /**
+   * Calcula `dueCardsCount` em lote para N baralhos usando apenas 4 queries agregadas em paralelo,
+   * evitando N+1 queries no Dashboard e mantendo consistência estrita com `StudyService.dueFlashcards`.
+   */
+  private async computeDueCountsByDeck(
+    userId: string,
+    deckIds: string[],
+  ): Promise<Map<string, number>> {
+    const result = new Map<string, number>();
+    if (deckIds.length === 0) {
+      return result;
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        dailyNewCardLimit: true,
+        maxDailyReviews: true,
+        timezone: true,
+        dailyRolloverTime: true,
+      },
+    });
+
+    const baseNewCardLimit = user?.dailyNewCardLimit ?? 20;
+    const maxDailyReviews = user?.maxDailyReviews ?? 100;
+    const userTz = user?.timezone ?? DEFAULT_TIMEZONE;
+    const userRolloverTime = user?.dailyRolloverTime ?? DEFAULT_ROLLOVER_TIME;
+
+    const { start: todayStart, end: rolloverThreshold } =
+      this.rolloverService.getStudyDayBounds(userTz, userRolloverTime);
+
+    const [
+      distinctCardsReviewedToday,
+      newCardsIntroducedToday,
+      dueReviewsByDeck,
+      newCardsByDeck,
+    ] = await Promise.all([
+      this.prisma.reviewLog.groupBy({
+        by: ['flashcardId'],
+        where: { userId, createdAt: { gte: todayStart } },
+      }),
+      this.prisma.reviewLog.groupBy({
+        by: ['flashcardId'],
+        where: { userId, createdAt: { gte: todayStart }, stabilityBefore: 0 },
+      }),
+      this.prisma.flashcard.groupBy({
+        by: ['deckId'],
+        where: {
+          deckId: { in: deckIds },
+          frontContent: { not: ANONYMIZED_PAYLOAD },
+          isPublished: true,
+          fsrsData: {
+            some: {
+              userId,
+              due: { lte: rolloverThreshold },
+              state: {
+                in: [
+                  CardState.NEW,
+                  CardState.LEARNING,
+                  CardState.REVIEW,
+                  CardState.RELEARNING,
+                ],
+              },
+            },
+          },
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.flashcard.groupBy({
+        by: ['deckId'],
+        where: {
+          deckId: { in: deckIds },
+          frontContent: { not: ANONYMIZED_PAYLOAD },
+          isPublished: true,
+          fsrsData: { none: { userId } },
+        },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const remainingTotalQuota = Math.max(
+      0,
+      maxDailyReviews - distinctCardsReviewedToday.length,
+    );
+    const remainingNewQuota = Math.max(
+      0,
+      baseNewCardLimit - newCardsIntroducedToday.length,
+    );
+
+    const dueReviewMap = new Map<string, number>();
+    for (const row of dueReviewsByDeck) {
+      dueReviewMap.set(row.deckId, row._count._all);
+    }
+
+    const newCardMap = new Map<string, number>();
+    for (const row of newCardsByDeck) {
+      newCardMap.set(row.deckId, row._count._all);
+    }
+
+    for (const deckId of deckIds) {
+      if (remainingTotalQuota === 0) {
+        result.set(deckId, 0);
+        continue;
+      }
+
+      const eligibleReviews = Math.min(
+        dueReviewMap.get(deckId) ?? 0,
+        remainingTotalQuota,
+      );
+      const remainingAfterReviews = Math.max(
+        0,
+        remainingTotalQuota - eligibleReviews,
+      );
+      const eligibleNew = Math.min(
+        newCardMap.get(deckId) ?? 0,
+        remainingAfterReviews,
+        remainingNewQuota,
+      );
+
+      result.set(deckId, eligibleReviews + eligibleNew);
+    }
+
+    return result;
   }
 
   async enrollInDeck(deckId: string, userId: string): Promise<boolean> {

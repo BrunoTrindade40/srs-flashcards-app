@@ -61,18 +61,27 @@
 - **Cache, SSOT e Limpeza (Zero-Overfetching):**
   - 🔴 **PROIBIDO:** Tipar mal o `cache.modify`; buscar via índice posicional em array; depender de contadores SQL estáticos (`_count`) se a coleção física real já está no Cache. Evict órfão sem `gc()`. Instrução `return incoming` em paginação infinita.
   - 🟢 **OBRIGATÓRIO:** Assine tipos estritos como `readonly Reference[]` filtrando via ID com `readField`. Derive contadores diretamente do `array.length` no cliente (SSOT). Aplique explicitamente `cache.gc()` logo após cada `cache.evict({ id })`. Paginações exigem `keyArgs: false` combinadas a uma `merge` function deduplicando IDs através de `new Set()`.
+- **Pureza do Callback `update(cache)` em Mutações Otimistas:**
+  - 🔴 **PROIBIDO:** Mutar contadores ou mapas em `useRef` (ex: `reenqueueCountsRef`) dentro de `update(cache)` quando houver `optimisticResponse`, pois o Apollo Client executa `update` **duas vezes** (projeção otimista e resposta real do servidor), duplicando contagens silenciosamente.
+  - 🟢 **OBRIGATÓRIO:** Manter `update(cache)` estritamente puro em relação a refs externas; incrementar contadores de controle uma única vez no fluxo pós-`await`.
 - **Fronteira de Autogeração (Schema-First Sync):**
   - 🔴 **PROIBIDO:** Injetar argumentos fantasmas (ex: `$limit`) em _queries_ se a API/Schema não suportar. Tentar tipar ou formatar (ESLint) o diretório auto-gerado de forma manual.
-  - 🟢 **OBRIGATÓRIO:** Execute `npm run generate` como lei absoluta de contrato AST. Suprima o linter nos artefatos injetando `ignores: ["src/gql/**/*"]` na configuração global.
+  - 🟢 **OBRIGATÓRIO:** Execute `npm run generate` como lei absoluta de contrato AST (o `codegen.ts` lê o arquivo físico `api-srs-backend/src/schema.gql` gerado pelo NestJS, exigindo sincronia do schema antes do Codegen e reinício do `start:dev` após mudanças de schema/Prisma). Suprima o linter nos artefatos injetando `ignores: ["src/gql/**/*"]` na configuração global.
 
 ## 5. NestJS e Prisma ORM (Backend) ⚙️
 
 - **Persistência Estrutural e Tipagem:**
   - 🔴 **PROIBIDO:** Omitir instruções primitivas nativas (como `@db.Uuid`) destruindo a indexação B-Tree. Fazer migração `text` para `uuid` permitindo `DROP COLUMN` automático. Campos soltos sem assobios de classe.
-  - 🟢 **OBRIGATÓRIO:** Force a tipagem em branco e cast nativo (`prisma migrate dev --create-only` seguido de `ALTER COLUMN "id" TYPE UUID USING "id"::uuid;`). Validação Code-First impõe obrigatoriamente junção de `@Field({ nullable: true })` + `@IsOptional()` em nulos e asserções `propriedade!:` nas chamadas estritas.
+  - 🟢 **OBRIGATÓRIO:** Force a tipagem em branco e cast nativo (`prisma migrate dev --create-only` seguido de `ALTER COLUMN "id" TYPE UUID USING "id"::uuid;`). Em ambientes sem *shadow database* (ex: Supabase Free Tier), aplique as migrations versionadas de `prisma/migrations/` via `npx prisma migrate deploy` usando `DIRECT_URL`, mantendo `_prisma_migrations` livre de entradas órfãs travadas (`finished_at IS NULL`, erro `P3018`). Validação Code-First impõe obrigatoriamente junção de `@Field({ nullable: true })` + `@IsOptional()` em nulos e asserções `propriedade!:` nas chamadas estritas.
 - **Otimizações e Problema N+1:**
   - 🔴 **PROIBIDO:** Atrasar desestruturação de Payload no código; Overfetching via Prisma usando `include` genérico; Resolver nós aninhados via `@ResolveField()` cego sem o padrão de Dataloader. Criações assíncronas avulsas.
   - 🟢 **OBRIGATÓRIO:** Desestruture payloads na assinatura/primeira linha. Extraia estritamente propriedades via Prisma `select`. Agrupe relacionamentos e hierarquias (`select`) logo na Query principal. Garanta criação conjunta (Flashcard + FSRS_Data) sob a mesma `query/create` atômica relacional.
+- **Idempotência de `upsert` com Múltiplas Colunas `@unique` (Concorrência `P2002`):**
+  - 🔴 **PROIBIDO:** Executar `prisma.<model>.upsert()` diretamente sob requisições paralelas de primeiro acesso (ex: `GET_ME` + `GET_MY_DECKS` em `users` que possui `@unique` tanto em `authId` quanto em `email`), provocando violação de unicidade `P2002`.
+  - 🟢 **OBRIGATÓRIO:** Usar *fast-path* com `findUnique` seguido de `try { return await upsert(...) } catch` interceptando `P2002` com leitura idempotente de recuperação por `authId`.
+- **Agregações Derivadas em Lote (Sem N+1):**
+  - 🔴 **PROIBIDO:** Calcular contadores derivados de domínio (ex: `dueCardsCount`) em loop por baralho via queries unitárias N+1.
+  - 🟢 **OBRIGATÓRIO:** Calcular agregações em lote com `Promise.all` e `groupBy` por `deckId` diretamente no Service backend, espelhando exatamente as regras de elegibilidade (`RN01`/`RN06`/`RN07`).
 
 ## 6. Anti-patterns Fatais e Boas Práticas 🚫
 
@@ -144,7 +153,10 @@
 
 - **Prevenção de Envenenamento de Dataset (Regra RN02):**
   - 🔴 **PROIBIDO:** Ao editar a "Frente" ou "Verso" de um flashcard, sobrescrever o conteúdo silenciosamente no banco de dados, misturando a estatística antiga à nova semântica da pergunta.
-  - 🟢 **OBRIGATÓRIO:** A UI de edição exige um _Prompt/Modal_ de confirmação se o card já possuir logs. A interface deve enviar um booleano ao backend (`resetProgress`). Se confirmado (mudança de semântica), o backend deve forçar o recálculo e zerar as variáveis estocásticas (`Stability / Difficulty`) para não corromper a **otimização por gradiente descendente do modelo estocástico FSRS** — o FSRS-6 não é uma rede neural, e a terminologia "rede neural" não deve ser adotada em nenhum material do projeto.
+  - 🟢 **OBRIGATÓRIO:** A UI de edição exige um _Prompt/Modal_ de confirmação se o card já possuir logs. A interface deve enviar um booleano ao backend (`resetProgress`). Se confirmado (mudança de semântica), o backend deve forçar o recálculo e zerar as variáveis estocásticas (`Stability`, `Difficulty` e `learningSteps: 0`) para não corromper a **otimização por gradiente descendente do modelo estocástico FSRS** — o FSRS-6 não é uma rede neural, e a terminologia "rede neural" não deve ser adotada em nenhum material do projeto.
+- **Persistência de `learningSteps` (`enable_short_term: true`) e Proibição de Bypass Local (`RN14`):**
+  - 🔴 **PROIBIDO:** Passar `learning_steps: 0` fixo ao `ts-fsrs` (prende avaliações `3 (Bom)` em loop infinito em `LEARNING`), desativar `enable_short_term: false` (joga `1 (Errei)` para `REVIEW` +1d), ou manter bypass local no Frontend (`RN14`) descartando a primeira resposta.
+  - 🟢 **OBRIGATÓRIO:** Persistir `CardFSRSData.learningSteps` no banco, repassá-lo ao `ts-fsrs` em `StudyService` e zerá-lo (`0`) em resets `RN02`/`RN07` (`FlashcardService`). No Frontend, manter apenas *Learn Ahead* re-enfileirando cartões em `LEARNING`/`RELEARNING` (máx. 3x, `RN03`) com base no retorno real e prever `LEARNING` na `optimisticResponse` para `NEW + Rating 3 (Bom)` sincronizando `state` no cache.
 - **Operação Zero-Latency e UX Baseada em Teclado (UI04):**
   - 🔴 **PROIBIDO:** Telas de repetição de alto volume com bloqueios via mouse, _loaders_ no clique de resposta ou transições impeditivas de latência artificial.
   - 🟢 **OBRIGATÓRIO:** Navegação fluida garantida via teclado (_Shortcuts_: Espaço/Enter = Flip; Numéricos 1 a 4 = Ratings). A telemetria temporal (milissegundos avaliados) deve ser rastreada de forma furtiva pelo `useRef` e enviada à API GraphQL silenciosamente sem penalizar a exibição do próximo cartão.
@@ -178,6 +190,9 @@
 - **Contenção de Eventos de Teclado (Scroll Jump):**
   - 🔴 **PROIBIDO:** Configurar `eventListener` em atalhos vitais (como `Space` ou `Enter`) que disparem efeitos colaterais visuais (como `Page Down`), perdendo a rolagem da tela do aluno.
   - 🟢 **OBRIGATÓRIO:** Acionar obrigatoriamente o bloqueio da interação nativa via `e.preventDefault()` na captura segura dos atalhos primários do fluxo.
+- **Prioridade de Saída Global (`Escape`):**
+  - 🔴 **PROIBIDO:** Tratar `Escape` após a guarda `if (disabled) return;` no hook de teclado da sessão, bloqueando a saída pelo teclado no *Empty State* ("Você está em dia!").
+  - 🟢 **OBRIGATÓRIO:** Tratar `Escape` **antes** da guarda `if (disabled) return;`, mantendo apenas `Space`/`Enter` e `1..4` condicionados à existência de cartão ativo.
 - **Focus Trap em Modais:**
   - 🔴 **PROIBIDO:** Modais abertos que permitam ao cursor (tecla `Tab`) circular pelos elementos de trás (`body`), gerando submissão acidental de conteúdo invisível.
   - 🟢 **OBRIGATÓRIO:** Prender a navegação circular isolada ao DOM do modal e, ao fechar a janela, restaurar programaticamente o estado nativo devolvendo o foco para o elemento original invocado (`document.activeElement`).
@@ -250,6 +265,9 @@
 - **Sincronia Temática Obrigatória:**
   - 🔴 **PROIBIDO:** Ao inverter um layout raiz para _Dark Mode_ (`bg-slate-950`), ignorar filhos que retiveram as antigas classes estáticas de modo claro (ex: ilhas brancas `bg-white`, `text-slate-800`).
   - 🟢 **OBRIGATÓRIO:** Aplicar varredura recursiva na árvore substituindo os remanescentes por equivalentes nativos de alto contraste (ex: `bg-slate-900`, `text-slate-100`).
+- **Contraste de Tipografia Markdown/LaTeX em Tema Escuro (`UI05`) e Harmonia `UI02`:**
+  - 🔴 **PROIBIDO:** Renderizar `<MarkdownRenderer />` com `prose` sobre `bg-slate-950`/`bg-slate-900` sem inversão de contraste tipográfico, ou divergir largura/rotulagem entre layout de estudo e layout padrão.
+  - 🟢 **OBRIGATÓRIO:** Injetar via prop `className` (IoC da `§13`) `text-slate-200 prose-invert prose-amber [&_.katex]:text-slate-100`, manter largura consistente (`max-w-7xl` entre `Header` e `StudyHeader`), correspondência 1:1 entre gatilho e título de modal (ex: `"Ajustes"`), e estados padronizados em `domain/studyButton.ts` (`Sem cartões` / `Você está em dia` / `Iniciar Estudo (N)`).
 
 ## 27. Defesa em Interceptadores Assíncronos (Network Links Fail-Safe) 🌐
 
@@ -307,9 +325,9 @@
 
 ## 35. Validação em Fronteiras de Rede (Strict Type Guards em Enums) 🛡️
 
-- **Validação O(1) de Enums Constantes:** Ao receber primitivos assíncronos da fronteira de rede (ex: um `number` devolvido pelo Apollo representando o estado algorítmico do FSRS), a validação contra o Dicionário de Dados local deve forçar o _Type Casting_.
-  - 🔴 **PROIBIDO:** Usar iteradores passivos como `Object.values(FsrsState).includes(state)`. No TypeScript, isso destrói a inferência, rebaixando a checagem estatística para `any[]` ou gerando alertas em transpiladores estritos (Babel/Vite).
-  - 🟢 **OBRIGATÓRIO:** Assegurar a integridade aplicando Cast seguro na extração: `const validValues = Object.values(FsrsState) as number[]; return validValues.includes(state);`.
+- **Validação O(1) de Enums Nominais (`CardState`):** no contrato atual (Prisma + GraphQL), `CardFSRSData.state` utiliza exclusivamente o Enum nominal **`CardState`** (`NEW`, `LEARNING`, `REVIEW`, `RELEARNING`, `SUSPENDED`) — apenas `ReviewLog.state` mantém inteiros cognitivos `0..3` do `ts-fsrs`. Ao validar strings vindas da rede contra o Enum, aplique _Type Guard_ sem rebaixar para `any[]`.
+  - 🔴 **PROIBIDO:** Usar iteradores sem tipagem segura como `Object.values(CardState).includes(value)` direto sobre `string` (gera erro TS2345 / degrada inferência) ou depender de números mágicos obsoletos (`0..4`) em `CardFSRSData`.
+  - 🟢 **OBRIGATÓRIO:** Validar via *Type Predicate* sobre `readonly string[]`: `const VALID_CARD_STATES: readonly string[] = Object.values(CardState); export function isCardState(value: string): value is CardState { return VALID_CARD_STATES.includes(value); }`.
 
 ## 36. Integridade de Domínio e Validação Universal (Prevenção de Falsos Positivos) ⚖️
 
@@ -344,8 +362,9 @@
 ## 41. Conformidade de Dados e Destruição Estrita (LGPD) 🗑️
 
 - **Erradicação da Exclusão Lógica Primitiva:**
-  - 🔴 **PROIBIDO:** Implementar o padrão obsoleto de _Soft Delete_ tradicional baseado na inversão de _flags_ booleanas (ex: `isDeleted = true`) que retém artefatos, log ou metadados sigilosos de forma legível após a submissão de encerramento do vínculo pelo usuário.
+  - 🔴 **PROIBIDO:** Implementar o padrão obsoleto de _Soft Delete_ tradicional baseado na inversão de _flags_ booleanas (ex: `isDeleted = true`) que retém artefatos, log ou metadados sigilosos de forma legível após a submissão de encerramento do vínculo pelo usuário, ou sobrescrever PIIs *in-place* mantendo a conta original viva no Supabase Auth.
   - 🟢 **OBRIGATÓRIO:** O fluxo de desligamento ou exclusão sensível exige a **Anonimização Irreversível**. Quando restrições de chaves estrangeiras impossibilitarem um _HARD DELETE_ imediato, os registros vitais da base devem ser sobrescritos no momento da ação por criptografia irreversível (_Hashes_ nulos) ou mascarados programaticamente na camada Prisma.
+  - 🟢 **PROTOCOLO ATÔMICO EM 5 ETAPAS (CONTRA `onDelete: Cascade`):** dentro de uma única `prisma.$transaction` (timeout `15000 ms`): (1) criar usuário fantasma com UUID randômico e PIIs zerados (`name: null`, `email: anon-<uuid>@invalid`, `isAnonymized: true`); (2) sanitizar textos/mídias de `Deck`/`Flashcard` privados e transferir a posse dos `Deck`s (`isArchived: true`, `isPublic: false`) para o fantasma — neutralizando a cascata `User -> Deck -> Flashcard -> ReviewLog/CardFSRSData`; (3) reatribuir `CardFSRSData` e `ReviewLog` ao UUID fantasma; (4) executar _Hard Delete_ físico do `User` original; e (5) executar `supabaseAdmin.auth.admin.deleteUser(authId, false)` no Supabase Auth usando `SUPABASE_SECRET_KEY` (com fallback `SUPABASE_SERVICE_ROLE_KEY`) ainda dentro da transação para garantir rollback automático em erro.
 
 ## 42. Operações Otimistas e Assinaturas de Tipagem (Strict UI Contracts) ⚡
 
@@ -360,8 +379,8 @@
 ## 43. Orquestração de Efeitos Colaterais e Separação de Preocupações (Side-Effects Orchestration) 🛠️
 
 - **Delegação de Destruição Sistêmica (Dumb Visual Components):**
-  - 🔴 **PROIBIDO:** Componentes de interface (como `Header`, `Layout` ou botões de navegação) importarem instâncias de banco de dados ou orquestradores de cache (ex: `useApolloClient().clearStore()`) para limpar dados durante fluxos como Logout ou Deleção de Conta.
-  - 🟢 **OBRIGATÓRIO:** O componente visual é um mensageiro. Ele deve apenas emitir a Intenção (ex: invocar `await logout()`). A responsabilidade física de purgar o _Tenant_ (destruir tokens e limpar a RAM) pertence exclusivamente à camada abstrata de Contexto/Provedores de Domínio (ex: `AuthProvider`).
+  - 🔴 **PROIBIDO:** Componentes de interface (como `Header`, `Layout`, `DangerZone` ou botões de navegação) importarem instâncias de banco de dados ou orquestradores de cache (ex: `useApolloClient().clearStore()`) para limpar dados durante fluxos como Logout ou Deleção de Conta.
+  - 🟢 **OBRIGATÓRIO:** O componente visual é um mensageiro. Ele deve apenas emitir a Intenção (ex: invocar `await logout()` ou `await logout({ localOnly: true })`). A responsabilidade física de purgar o _Tenant_ (destruir tokens e limpar a RAM) pertence exclusivamente à camada abstrata de Contexto/Provedores de Domínio (ex: `AuthProvider`). No `AuthProvider.logout(options?: { localOnly?: boolean })`, utilize `{ localOnly: true }` (`signOut({ scope: "local" })` direto) na `DangerZone.tsx` após `anonymizeMe()` evitando `POST /auth/v1/logout?scope=global -> 403 user_not_found`, mantenha `signOut()` global com fallback `scope: "local"` no logout voluntário (`Header.tsx`) e garanta `await client.clearStore()` incondicionalmente em bloco **`finally`**.
 
 ## 44. Proteção de Componentes Virtuais (Zero-Latency Tear-down) 🧹
 

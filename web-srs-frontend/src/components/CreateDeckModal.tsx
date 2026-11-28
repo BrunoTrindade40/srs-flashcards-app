@@ -64,12 +64,12 @@ export const CreateDeckModal: React.FC<CreateDeckModalProps> = ({
       });
 
       if (response.data?.createDeck) {
-        showToast("Deck criado com sucesso!", "success");
+        showToast("Baralho criado com sucesso!", "success");
         onClose();
       }
     } catch (error: unknown) {
       if (error instanceof Error) {
-        showToast(`Falha ao criar deck: ${error.message}`, "error");
+        showToast(`Falha ao criar baralho: ${error.message}`, "error");
       }
     }
   };
@@ -86,7 +86,7 @@ export const CreateDeckModal: React.FC<CreateDeckModalProps> = ({
           <div className="flex items-center gap-2">
             <span className="text-xl">📚</span>
             <h2 className="text-lg font-bold text-slate-100">
-              Criar Novo Deck
+              Criar Novo Baralho
             </h2>
           </div>
           <button

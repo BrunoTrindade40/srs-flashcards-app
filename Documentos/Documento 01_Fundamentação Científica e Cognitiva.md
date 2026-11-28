@@ -2,7 +2,8 @@
 # Documento: Fundamentação Científica e Cognitiva
 Área: Base Teórica e Engenharia Pedagógica
 Data de geração: 2026-09-13
-Status: Rascunho
+Última revisão: 2026-11-27
+Status: Consolidado (Fase 1 / TCC 1)
 Fontes utilizadas: Levantamento de Requisitos, SOP EdTech Guidelines, Revisor de Código Sênior, Registros de Commit, package.json
 ---
 
@@ -23,7 +24,7 @@ O agendamento do sistema adota o Free Spaced Repetition Scheduler (FSRS-6), impl
 
 Diferente de sistemas legados baseados em matrizes estáticas (como o SM-2), **o FSRS não é uma rede neural**. Trata-se de um modelo estocástico baseado no modelo de memória DSR (Difficulty, Stability, Retrievability), com parâmetros otimizados por gradiente descendente a partir dos logs de revisão do usuário (Revisor de Código Sênior, Seção 15).
 
-A parametrização do motor no módulo NestJS (especificamente no arquivo `study.service.ts`) inicializa instâncias padrão via `new FSRS({})` utilizando os pesos originais da biblioteca para o MVP. Caso o usuário possua pesos customizados calibrados e persistidos no banco de dados, o serviço orquestra a injeção condicional via `new FSRS({ w: user.fsrsWeights })`.
+A parametrização do motor no módulo NestJS (especificamente no arquivo `study.service.ts`) inicializa instâncias padrão via `new FSRS({})` utilizando os pesos originais da biblioteca para o MVP (`enable_short_term: true` ativo por padrão). Caso o usuário possua pesos customizados calibrados e persistidos no banco de dados, o serviço orquestra a injeção condicional via `new FSRS({ w: user.fsrsWeights })`. Para garantir a progressão real da Fase de Aprendizado e Reaprendizado sem loops infinitos em `LEARNING` no Rating `3 (Bom)` e preservando os passos curtos em `1 (Errei)`, o contador `learningSteps` é persistido em `CardFSRSData` e restaurado a cada cálculo.
 
 O motor _ts-fsrs_ (^5.4.1) processa o agendamento através das seguintes variáveis contínuas, persistidas na tabela `CardFSRSData`:
 
@@ -37,7 +38,7 @@ Para prevenir o "Efeito Bola de Neve" (acúmulo exponencial de revisões e conse
 
 - **Priorização Matemática (Capping Diário):** O motor de fila prioriza estritamente os cartões atrasados (Overdue) sobre as revisões do dia, bloqueando sistemicamente a injeção de conceitos novos (New) se o teto de carga cognitiva for violado (Levantamento de Requisitos, RN01).
 - **Modulação contra Fadiga (Fase 2):** O limite de introdução de novos conceitos é suspenso se o tempo de sessão do dia anterior configurar exaustão (Levantamento de Requisitos, RN09). Respostas emitidas sob exaustão recebem a flag `isFatiguedReview = true`, instruindo o _ts-fsrs_ (^5.4.1) a ignorar falhas para não envenenar as otimizações por gradiente descendente (Levantamento de Requisitos, RN08).
-- **Ancoragem Temporal (Rollover):** O agendamento cognitivo não ocorre à meia-noite (UTC), mas aplica um fator de _offset_ ajustado para as 04:00 AM (horário local do usuário), garantindo a consolidação da memória pelo sono (Levantamento de Requisitos, RN06).
+- **Ancoragem Temporal (Rollover):** O agendamento cognitivo não ocorre à meia-noite (UTC), mas aplica um fator de _offset_ configurável por usuário (`dailyRolloverTime` em `HH:mm`, com fallback padrão às `04:00 AM` no fuso local do estudante), garantindo a consolidação da memória pelo sono (Levantamento de Requisitos, RN06).
 - **Rendimentos Decrescentes (Anti-Cramming - Fase 3):** O estudo intensivo de véspera é combatido zerando quase que totalmente a pontuação atribuída a cartões revisados acima do limite diário saudável, gamificando a consistência em vez do volume (Levantamento de Requisitos, RN13).
 
 ## 4. Histórico de Decisões e Linha do Tempo Arquitetural
@@ -54,8 +55,9 @@ As decisões técnicas e de produto abaixo foram adotadas no ciclo de desenvolvi
   - _Decisão e Justificativa:_ O gerenciamento de credenciais e a emissão de JWTs ocorrem via Supabase Auth. O NestJS restringe-se à autorização de rotas (Levantamento de Requisitos, RF01). No _Logout_, a memória RAM é expurgada de forma síncrona via `client.clearStore()` (Revisor de Código Sênior, Seção 1).
   - _Ideia Descartada:_ Autenticação monolítica própria.
 - **Otimização de Cache (Zero-Overfetching)**
-  - _Decisão e Justificativa:_ Derivação de contadores e agregadores estáticos diretamente do `.length` da coleção na memória RAM do cliente, utilizando a interceptação via `TypePolicy` do Apollo Client (Revisor de Código Sênior, Seção 21).
-  - _Ideia Descartada:_ Dependência de campos `_count` do banco nas requisições GraphQL após operações de deleção.
+  - _Decisão e Justificativa:_ A derivação de agregadores obedece ao princípio de cache-first. O operador estático `.length` do frontend deve ser utilizado exclusivamente via `TypePolicy` para interceptar a variável \_count quando a coleção física já estiver materializada em memória (evitando Stale Cache). Para coleções não renderizadas no primeiro fluxo, o cliente é obrigado a solicitar ativamente o nó agregado do banco via `_count` { colecao }, impedindo a transferência completa do array pela rede (Base Canônica §21).
+  - _Ideia Descartada:_ Dependência exclusiva do `.length` em todos os cenários, mesmo quando os dados não estão em cache, ou dependência de campos `_count` do banco nas requisições GraphQL após operações locais de deleção.
+
 - **Telemetria Defensiva (Grampo de Tempo de 60s)**
   - _Decisão e Justificativa:_ O _frontend_ afere o tempo de latência (`reviewDurationMs`) da resposta, mas o _backend_ atua como fonte da verdade, aplicando um grampo matemático máximo de 60 segundos (`Math.min(ms, 60000)`) (Revisor de Código Sênior, Seção 1).
   - _Ideia Descartada:_ Confiar estritamente no tempo aferido pela interface, o que poderia inserir _outliers_ graves nos logs se a aba do navegador fosse abandonada aberta.
@@ -64,4 +66,4 @@ As decisões técnicas e de produto abaixo foram adotadas no ciclo de desenvolvi
 
 ## PRÓXIMOS PASSOS
 
-- **Pendência:** Revisão final do autor.
+- **Consolidado (Fase 1 / TCC 1):** Fundamentação científica e decisões arquiteturais alinhadas ao código validado do MVP e prontas para espelhamento final na monografia.

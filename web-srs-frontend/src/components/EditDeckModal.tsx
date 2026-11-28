@@ -1,5 +1,6 @@
 import { useMutation } from "@apollo/client/react";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useToast } from "../hooks/useToast";
 import { UPDATE_DECK } from "../lib/graphql/deck";
 import { validateDeckInput } from "../domain/validators";
@@ -21,6 +22,8 @@ export const EditDeckModal: React.FC<EditDeckModalProps> = ({
   const { showToast } = useToast();
   // Removido o bloqueio stateful de 'loading'.
   const [updateDeck] = useMutation(UPDATE_DECK);
+  // A11y (SOP Eixo 3 / §18): confina foco, captura Escape e restaura foco ao fechar
+  const modalRef = useFocusTrap(true, onClose);
 
   const handleSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -71,25 +74,22 @@ export const EditDeckModal: React.FC<EditDeckModalProps> = ({
     });
 
     // Interface avança em 0ms (Zero-Latency)
-    showToast("Deck atualizado com sucesso!", "success");
+    showToast("Baralho atualizado com sucesso!", "success");
     onClose();
   };
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl flex flex-col gap-6">
+      <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl flex flex-col gap-6"
+      >
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
           <div className="flex items-center gap-2">
             <span className="text-xl">✏️</span>
-            <h2 className="text-lg font-bold text-slate-100">Editar Deck</h2>
+            <h2 className="text-lg font-bold text-slate-100">Editar Baralho</h2>
           </div>
           <button
             onClick={onClose}

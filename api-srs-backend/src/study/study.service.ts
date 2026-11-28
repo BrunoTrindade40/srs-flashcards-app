@@ -1,28 +1,43 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import {
   Flashcard as PrismaFlashcard,
   CardFSRSData,
   CardState,
+  Prisma,
 } from '@prisma/client';
 import {
   createEmptyCard,
   FSRS,
   Card as FSRSCard,
   Grade,
+  Rating,
   RecordLogItem,
 } from 'ts-fsrs';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ANONYMIZED_PAYLOAD } from '../common/constants/domain.constants';
+import {
+  ANONYMIZED_PAYLOAD,
+  DEFAULT_ROLLOVER_TIME,
+  DEFAULT_TIMEZONE,
+} from '../common/constants/domain.constants';
 import { RolloverService } from '../common/services/rollover.service';
 import { toCardState, toFsrsState } from './models/card-state.mapper';
 
 import { ReviewResult } from './models/review-result.model';
 
-// 🟡 ALERTA CORRIGIDO: Interface para aplicar Duck Typing e eliminar o 'any'
+// Base Canônica §2: Interfaces estruturais eliminam completamente uso de `any`
 interface StreakDataPayload {
   isFirstStudyOfDay: boolean;
   current: number;
   longest: number;
+}
+
+interface StreakUserRecord {
+  currentStreak: number;
+  longestStreak: number;
 }
 
 // -----------------------------------------------------------------------------
@@ -45,20 +60,52 @@ const RATING_XP_MAP: Record<number, number> = {
   4: 15,
 };
 
-const computeNextFsrsState = (
-  rating: number,
-  fsrsDataRecord: CardFSRSData | null,
-  fsrsWeights: any, // 🟡 fora do escopo: tipar como Prisma.JsonValue depois
-): RecordLogItem => {
-  let activeFsrs = new FSRS({});
-  if (fsrsWeights && Array.isArray(fsrsWeights)) {
-    activeFsrs = new FSRS({ w: fsrsWeights as number[] });
-  }
+/**
+ * Type Guard estrito para validar pesos FSRS-6 persistidos como JSON no PostgreSQL,
+ * impedindo coerções inseguras ou `any` na instanciação do modelo estocástico (Base Canônica §2).
+ */
+const isNumberArray = (
+  value: Prisma.JsonValue | null | undefined,
+): value is number[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every((item): item is number => typeof item === 'number');
 
-  const now = new Date(); // ✅ 'now' definido
+/**
+ * Converte a nota numérica (1..4) da API GraphQL para o enum Grade tipado do ts-fsrs,
+ * dispensando type assertions (`as Grade`) e garantindo validação determinística na fronteira.
+ */
+const toFsrsGrade = (rating: number): Grade => {
+  switch (rating) {
+    case 1:
+      return Rating.Again;
+    case 2:
+      return Rating.Hard;
+    case 3:
+      return Rating.Good;
+    case 4:
+      return Rating.Easy;
+    default:
+      throw new ForbiddenException(
+        'Avaliação inválida. Use 1 (Again) a 4 (Easy).',
+      );
+  }
+};
+
+const computeNextFsrsState = (
+  grade: Grade,
+  fsrsDataRecord: CardFSRSData | null,
+  fsrsWeights: Prisma.JsonValue | null | undefined,
+): RecordLogItem => {
+  // Usa pesos FSRS-6 customizados quando válidos no JSON; caso contrário usa os pesos padrão
+  const activeFsrs = isNumberArray(fsrsWeights)
+    ? new FSRS({ w: fsrsWeights })
+    : new FSRS({});
+
+  const now = new Date();
 
   const currentFsrsCard: FSRSCard = !fsrsDataRecord
-    ? createEmptyCard(now) // ✅ factory: state = State.New, due = now
+    ? createEmptyCard(now)
     : {
         due: fsrsDataRecord.due,
         stability: fsrsDataRecord.stability,
@@ -69,10 +116,12 @@ const computeNextFsrsState = (
         lapses: fsrsDataRecord.lapses,
         state: toFsrsState(fsrsDataRecord.state), // CardState -> State (0-3)
         last_review: fsrsDataRecord.lastReview ?? undefined,
-        learning_steps: 0,
+        // Restaura o passo atual de aprendizagem/reaprendizagem persistido no banco (FSRS-6)
+        // para que o ts-fsrs avance corretamente de LEARNING (step 0 -> step 1 -> REVIEW).
+        learning_steps: fsrsDataRecord.learningSteps,
       };
 
-  return activeFsrs.next(currentFsrsCard, new Date(), rating as Grade);
+  return activeFsrs.next(currentFsrsCard, now, grade);
 };
 
 // -----------------------------------------------------------------------------
@@ -91,7 +140,15 @@ export class StudyService {
   ) {}
 
   /**
-   * RF04: Construção rigorosa da Fila de Estudos diária (Fase 1 - MVP).
+   * RF04 + RN01: Construção rigorosa da Fila de Estudos diária (Fase 1 - MVP).
+   *
+   * Explicação didática da ordem de prioridade (RN01 — Daily Capping):
+   * 1) Descobrimos o intervalo lógico do "dia de estudo" (RN06: das 04:00 de hoje até 03:59:59 de amanhã).
+   * 2) Contamos quantos cartões distintos o aluno já revisou hoje para saber quanto ainda cabe no teto diário (`maxDailyReviews`).
+   * 3) Buscamos primeiro os cartões com revisão pendente (`due <= rolloverThreshold`), ordenados do mais atrasado para o mais recente (`due: asc`),
+   *    incluindo obrigatoriamente o estado `REVIEW` (cartões já graduados no FSRS-6) e limitando ao teto restante (`take`).
+   * 4) Apenas se ainda sobrar espaço no teto diário e na cota de cartões novos (`dailyNewCardLimit`), buscamos cartões nunca estudados (`NEW`).
+   * 5) Por fim, embaralhamos a seleção final (Interleaving) para evitar memorização pela ordem fixa dos cartões.
    */
   async dueFlashcards(
     userId: string,
@@ -105,31 +162,71 @@ export class StudyService {
         dailyNewCardLimit: true,
         maxDailyReviews: true,
         timezone: true,
+        // RN06: Selecionamos o horário de virada salvo pelo aluno para respeitar sua rotina de sono
+        dailyRolloverTime: true,
       },
     });
 
     const baseNewCardLimit = user?.dailyNewCardLimit ?? 20;
     const maxDailyReviews = user?.maxDailyReviews ?? 100;
-    const defaultTz = user?.timezone ?? 'America/Sao_Paulo';
+    const defaultTz = user?.timezone ?? DEFAULT_TIMEZONE;
+    const userRolloverTime = user?.dailyRolloverTime ?? DEFAULT_ROLLOVER_TIME;
 
     const { start: todayStart, end: rolloverThreshold } =
-      this.rolloverService.getStudyDayBounds(defaultTz);
+      this.rolloverService.getStudyDayBounds(defaultTz, userRolloverTime);
 
-    const overdueCards = await this.fetchOverdueCards(
+    // Consultamos em paralelo (Promise.all) os contadores de atividade do dia lógico atual
+    // para evitar consultas sequenciais desnecessárias no PostgreSQL.
+    const [distinctCardsReviewedToday, newCardsIntroducedToday] =
+      await Promise.all([
+        this.prisma.reviewLog.groupBy({
+          by: ['flashcardId'],
+          where: { userId, createdAt: { gte: todayStart } },
+        }),
+        this.prisma.reviewLog.groupBy({
+          by: ['flashcardId'],
+          where: { userId, createdAt: { gte: todayStart }, stabilityBefore: 0 },
+        }),
+      ]);
+
+    // RN01: Quanto ainda falta para atingir o teto saudável de revisões hoje.
+    // Nunca deixamos esse número ficar negativo com Math.max(0, ...).
+    const remainingTotalQuota = Math.max(
+      0,
+      maxDailyReviews - distinctCardsReviewedToday.length,
+    );
+
+    if (remainingTotalQuota === 0) {
+      return [];
+    }
+
+    // 1º e 2º na prioridade (RN01): Atrasados primeiro, depois Agendados para Hoje.
+    const dueReviewCards = await this.fetchDueReviewCards(
       userId,
       deckId,
       rolloverThreshold,
-    );
-    const newCards = await this.fetchNewCards(
-      userId,
-      deckId,
-      todayStart,
-      maxDailyReviews,
-      baseNewCardLimit,
-      overdueCards.length,
+      remainingTotalQuota,
     );
 
-    return shuffleArray([...overdueCards, ...newCards]);
+    // 3º na prioridade (RN01): Cartões Novos só entram no espaço que sobrou após as revisões pendentes.
+    const remainingQuotaAfterReviews = Math.max(
+      0,
+      remainingTotalQuota - dueReviewCards.length,
+    );
+    const remainingNewQuota = Math.max(
+      0,
+      baseNewCardLimit - newCardsIntroducedToday.length,
+    );
+    const allowedNewCards = Math.min(
+      remainingQuotaAfterReviews,
+      remainingNewQuota,
+    );
+
+    const newCards = await this.fetchNewCards(userId, deckId, allowedNewCards);
+
+    // Interleaving (RN01): a prioridade atua na SELEÇÃO; na EXIBIÇÃO embaralhamos
+    // para evitar que o cérebro decore a sequência em vez do conceito.
+    return shuffleArray([...dueReviewCards, ...newCards]);
   }
 
   /**
@@ -141,11 +238,7 @@ export class StudyService {
     rating: number,
     reviewDurationMs: number,
   ): Promise<ReviewResult> {
-    if (![1, 2, 3, 4].includes(rating)) {
-      throw new ForbiddenException(
-        'Avaliação inválida. Use 1 (Again) a 4 (Easy).',
-      );
-    }
+    const grade = toFsrsGrade(rating);
 
     const sanitizedDurationMs = Math.max(
       0,
@@ -160,10 +253,11 @@ export class StudyService {
       }),
       this.prisma.user.findUnique({
         where: { id: userId },
-        // 🟡 ALERTA CORRIGIDO: Inclusão de maxDailyReviews na projeção
+        // 🟡 ALERTA CORRIGIDO: Inclusão de maxDailyReviews e dailyRolloverTime na projeção (RN06 / RN08)
         select: {
           fsrsWeights: true,
           timezone: true,
+          dailyRolloverTime: true,
           currentStreak: true,
           longestStreak: true,
           maxDailyReviews: true,
@@ -171,9 +265,24 @@ export class StudyService {
       }),
     ]);
 
-    const userTz = userRecord?.timezone ?? 'America/Sao_Paulo';
-    const { start: todayStart } =
-      this.rolloverService.getStudyDayBounds(userTz);
+    // Interceptação pré-FSRS (RN07 — Leech Protection):
+    // A biblioteca ts-fsrs compreende apenas os estados cognitivos 0..3.
+    // Se o cartão já estiver suspenso (CardState.SUSPENDED), bloqueamos antes de
+    // invocar toFsrsState/computeNextFsrsState para impedir erro 500 interno e orientar
+    // o estudante a reformular Frente ou Verso para reativá-lo.
+    if (fsrsDataRecord?.state === CardState.SUSPENDED) {
+      throw new BadRequestException(
+        'Este cartão está suspenso (Leech Protection). Edite a frente ou o verso no baralho para reativá-lo.',
+      );
+    }
+
+    const userTz = userRecord?.timezone ?? DEFAULT_TIMEZONE;
+    const userRolloverTime =
+      userRecord?.dailyRolloverTime ?? DEFAULT_ROLLOVER_TIME;
+    const { start: todayStart } = this.rolloverService.getStudyDayBounds(
+      userTz,
+      userRolloverTime,
+    );
 
     // 2. 🔵 SUGESTÃO APLICADA: Delegação de I/O em paralelo para otimização de latência
     const [streakData, todayReviewCount] = await Promise.all([
@@ -191,7 +300,7 @@ export class StudyService {
 
     // Cálculo Matemático Puro
     const reviewResult = computeNextFsrsState(
-      rating,
+      grade,
       fsrsDataRecord,
       userRecord?.fsrsWeights,
     );
@@ -225,12 +334,15 @@ export class StudyService {
   ): Promise<PrismaFlashcard[]> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { timezone: true },
+      select: { timezone: true, dailyRolloverTime: true },
     });
 
-    const chaosTz = user?.timezone ?? 'America/Sao_Paulo';
-    const { end: rolloverThreshold } =
-      this.rolloverService.getStudyDayBounds(chaosTz);
+    const chaosTz = user?.timezone ?? DEFAULT_TIMEZONE;
+    const chaosRolloverTime = user?.dailyRolloverTime ?? DEFAULT_ROLLOVER_TIME;
+    const { end: rolloverThreshold } = this.rolloverService.getStudyDayBounds(
+      chaosTz,
+      chaosRolloverTime,
+    );
 
     const dueFsrsRecords = await this.prisma.cardFSRSData.findMany({
       where: {
@@ -286,17 +398,38 @@ export class StudyService {
       );
   }
 
-  private async fetchOverdueCards(
+  /**
+   * Seleciona cartões já registrados em `CardFSRSData` cujo vencimento (`due`)
+   * está dentro do ciclo de estudo atual (`due <= threshold`).
+   *
+   * Explicação didática:
+   * - Incluímos os 4 estados ativos do motor FSRS-6:
+   *   `NEW` (ex.: cartões resetados via RN02), `LEARNING`, `REVIEW` (graduados) e `RELEARNING`.
+   * - Excluímos `CardState.SUSPENDED` para honrar o Leech Protection (RN07).
+   * - `orderBy: { due: 'asc' }` garante que cartões atrasados (datas mais antigas)
+   *   venham antes dos cartões agendados para hoje, e `take: limit` aplica o teto diário (RN01)
+   *   diretamente no PostgreSQL (evitando sobrecarga de memória no NestJS — RNF04).
+   * - `select: { flashcard: true }` evita overfetching (Base Canônica §5).
+   */
+  private async fetchDueReviewCards(
     userId: string,
     deckId: string,
     threshold: Date,
-  ) {
-    const overdueFsrsRecords = await this.prisma.cardFSRSData.findMany({
+    limit: number,
+  ): Promise<PrismaFlashcard[]> {
+    if (limit <= 0) return [];
+
+    const dueFsrsRecords = await this.prisma.cardFSRSData.findMany({
       where: {
         userId,
         due: { lte: threshold },
         state: {
-          in: [CardState.NEW, CardState.LEARNING, CardState.RELEARNING],
+          in: [
+            CardState.NEW,
+            CardState.LEARNING,
+            CardState.REVIEW,
+            CardState.RELEARNING,
+          ],
         },
         flashcard: {
           deckId,
@@ -305,37 +438,22 @@ export class StudyService {
         },
       },
       orderBy: { due: 'asc' },
-      include: { flashcard: true },
+      take: limit,
+      select: { flashcard: true },
     });
-    return overdueFsrsRecords.map((record) => record.flashcard);
+
+    return dueFsrsRecords.map((record) => record.flashcard);
   }
 
+  /**
+   * Seleciona cartões inéditos (que ainda não possuem registro em `CardFSRSData` para este usuário),
+   * respeitando o saldo de cota já calculado em `dueFlashcards` (RN01).
+   */
   private async fetchNewCards(
     userId: string,
     deckId: string,
-    todayStart: Date,
-    maxDaily: number,
-    baseLimit: number,
-    overdueCount: number,
-  ) {
-    const distinctCardsReviewedToday = await this.prisma.reviewLog.groupBy({
-      by: ['flashcardId'],
-      where: { userId, createdAt: { gte: todayStart } },
-    });
-
-    const newCardsIntroducedToday = await this.prisma.reviewLog.groupBy({
-      by: ['flashcardId'],
-      where: { userId, createdAt: { gte: todayStart }, stabilityBefore: 0 },
-    });
-
-    const totalWorkloadToday = distinctCardsReviewedToday.length + overdueCount;
-    const remainingTotalQuota = Math.max(0, maxDaily - totalWorkloadToday);
-    const remainingNewQuota = Math.max(
-      0,
-      baseLimit - newCardsIntroducedToday.length,
-    );
-    const allowedNewCards = Math.min(remainingTotalQuota, remainingNewQuota);
-
+    allowedNewCards: number,
+  ): Promise<PrismaFlashcard[]> {
     if (allowedNewCards <= 0) return [];
 
     return this.prisma.flashcard.findMany({
@@ -352,9 +470,9 @@ export class StudyService {
 
   private async resolveStreak(
     userId: string,
-    userRecord: any,
+    userRecord: StreakUserRecord | null,
     todayStart: Date,
-  ) {
+  ): Promise<StreakDataPayload> {
     let current = userRecord?.currentStreak ?? 0;
     let longest = userRecord?.longestStreak ?? 0;
     let isFirstStudyOfDay = false;
@@ -400,6 +518,7 @@ export class StudyService {
     const effectiveState: CardState = isLeech
       ? CardState.SUSPENDED // 4 era mágico; agora é o enum
       : toCardState(nextState.state); // State (0-3) -> CardState
+    const effectiveLearningSteps = isLeech ? 0 : nextState.learning_steps;
 
     await this.prisma.$transaction([
       this.prisma.cardFSRSData.upsert({
@@ -411,6 +530,7 @@ export class StudyService {
           scheduledDays: nextState.scheduled_days,
           reps: nextState.reps,
           lapses: nextState.lapses,
+          learningSteps: effectiveLearningSteps,
           state: effectiveState,
           lastReview: nextState.last_review,
           due: effectiveDue,
@@ -424,6 +544,7 @@ export class StudyService {
           scheduledDays: nextState.scheduled_days,
           reps: nextState.reps,
           lapses: nextState.lapses,
+          learningSteps: effectiveLearningSteps,
           state: effectiveState,
           lastReview: nextState.last_review,
           due: effectiveDue,

@@ -3,18 +3,21 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Flashcard as PrismaFlashcard } from '@prisma/client';
+import { Flashcard as PrismaFlashcard, CardState } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ANONYMIZED_PAYLOAD } from '../common/constants/domain.constants';
 import { CreateFlashcardInput } from './dto/create-flashcard.input';
+import { CreateFlashcardsBatchInput } from './dto/create-flashcards-batch.input';
 import { UpdateFlashcardInput } from './dto/update-flashcard.input';
-
 
 @Injectable()
 export class FlashcardService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(private readonly prisma: PrismaService) {}
 
-  async createFlashcard(userId: string, data: CreateFlashcardInput): Promise<PrismaFlashcard> {
+  async createFlashcard(
+    userId: string,
+    data: CreateFlashcardInput,
+  ): Promise<PrismaFlashcard> {
     const deck = await this.prisma.deck.findUnique({
       where: { id: data.deckId },
       select: { creatorId: true, isArchived: true },
@@ -22,13 +25,13 @@ export class FlashcardService {
 
     if (!deck) throw new NotFoundException('Deck não encontrado.');
     if (deck.creatorId !== userId || deck.isArchived) {
-      throw new ForbiddenException('Acesso negado. Você não é o proprietário ou o baralho foi excluído.');
+      throw new ForbiddenException(
+        'Acesso negado. Você não é o proprietário ou o baralho foi excluído.',
+      );
     }
 
     const { deckId, isEditedAfterAi, aiModelSource, ...cardData } = data;
 
-    // 🟡 ALERTA CORRIGIDO: Remoção da injeção imediata de CardFSRSData. 
-    // É mais limpo, mais rápido e deixa o "Lazy Initialization" funcionar de forma homogênea.
     return this.prisma.flashcard.create({
       data: {
         ...cardData,
@@ -37,6 +40,44 @@ export class FlashcardService {
         aiModelSource: aiModelSource ?? null,
       },
     });
+  }
+
+  async createFlashcardsBatch(
+    userId: string,
+    data: CreateFlashcardsBatchInput,
+  ): Promise<PrismaFlashcard[]> {
+    const { deckId, cards } = data;
+
+    const deck = await this.prisma.deck.findUnique({
+      where: { id: deckId },
+      select: { creatorId: true, isArchived: true },
+    });
+
+    if (!deck) throw new NotFoundException('Deck não encontrado.');
+    if (deck.creatorId !== userId || deck.isArchived) {
+      throw new ForbiddenException(
+        'Acesso negado. Você não é o proprietário ou o baralho foi excluído.',
+      );
+    }
+
+    return this.prisma.$transaction(
+      cards.map((card) =>
+        this.prisma.flashcard.create({
+          data: {
+            deckId,
+            frontContent: card.frontContent.trim(),
+            backContent: card.backContent.trim(),
+            sourceContext: card.sourceContext?.trim()
+              ? card.sourceContext.trim()
+              : null,
+            isEditedAfterAi: card.isEditedAfterAi ?? false,
+            aiModelSource: card.aiModelSource?.trim()
+              ? card.aiModelSource.trim()
+              : null,
+          },
+        }),
+      ),
+    );
   }
 
   async getFlashcardsByDeck(
@@ -62,38 +103,95 @@ export class FlashcardService {
     });
   }
 
-  async updateFlashcard(userId: string, data: UpdateFlashcardInput): Promise<PrismaFlashcard> {
+  async updateFlashcard(
+    userId: string,
+    data: UpdateFlashcardInput,
+  ): Promise<PrismaFlashcard> {
     const existingCard = await this.prisma.flashcard.findUnique({
       where: { id: data.id },
       include: { deck: true },
     });
 
-    if (!existingCard || existingCard.deck.creatorId !== userId || existingCard.deck.isArchived) {
-      throw new ForbiddenException('Flashcard não encontrado, acesso negado ou baralho excluído.');
+    if (
+      !existingCard ||
+      existingCard.deck.creatorId !== userId ||
+      existingCard.deck.isArchived
+    ) {
+      throw new ForbiddenException(
+        'Flashcard não encontrado, acesso negado ou baralho excluído.',
+      );
     }
 
     if (existingCard.frontContent === ANONYMIZED_PAYLOAD) {
-      throw new ForbiddenException('Não é possível modificar um flashcard submetido à anonimização.');
+      throw new ForbiddenException(
+        'Não é possível modificar um flashcard submetido à anonimização.',
+      );
     }
 
-    // 1. O Padrão OCP: Extração segura da flag efêmera para não poluir o payload relacional
     const { id, resetProgress, ...updateData } = data;
 
-    // 2. Transação Atômica: Modifica o texto e, sob demanda, reinicia o aprendizado (RN02)
+    const hasContentChanged =
+      (updateData.frontContent !== undefined &&
+        updateData.frontContent !== existingCard.frontContent) ||
+      (updateData.backContent !== undefined &&
+        updateData.backContent !== existingCard.backContent);
+
+    // UC16: Se o cartão foi gerado por IA e sofreu edição posterior, preserva/ativa a flag
+    const resolvedIsEditedAfterAi =
+      existingCard.aiModelSource !== null && hasContentChanged
+        ? true
+        : (updateData.isEditedAfterAi ?? existingCard.isEditedAfterAi);
+
+    // 1. Transação Atômica: Modifica o texto e garante reativação de Leech / reset (RN02 + RN07)
     return this.prisma.$transaction(async (tx) => {
       const updatedCard = await tx.flashcard.update({
         where: { id },
-        data: updateData,
+        data: {
+          ...updateData,
+          isEditedAfterAi: resolvedIsEditedAfterAi,
+        },
       });
 
-      // 3. RN02: Deleção física do CardFSRSData em vez de UPDATE com "0".
-      // Isso atende à consulta mandatória "fsrsData: { none: { userId } }" da Fila de Estudos,
-      // reinserindo o cartão legitimamente na etapa de aquisição inicial.
-      if (resetProgress) {
-        await tx.cardFSRSData.deleteMany({
-          where: { 
-            flashcardId: id, 
-            userId: userId 
+      // 2. RN07 (Leech Protection): Se o estudante reformulou Frente ou Verso de um cartão
+      // suspenso por excesso de falhas, forçamos a reativação automática para CardState.NEW
+      // mesmo que resetProgress tenha sido enviado como false — evitando que o cartão
+      // permaneça preso em SUSPENDED após ser corrigido.
+      let shouldResetFsrs = Boolean(resetProgress);
+      if (!shouldResetFsrs && hasContentChanged) {
+        const currentFsrs = await tx.cardFSRSData.findUnique({
+          where: {
+            flashcardId_userId: {
+              flashcardId: id,
+              userId,
+            },
+          },
+          select: { state: true },
+        });
+
+        if (currentFsrs?.state === CardState.SUSPENDED) {
+          shouldResetFsrs = true;
+        }
+      }
+
+      // 3. RN02 / RN07: Reinicia métricas estocásticas para CardState.NEW e zera lapsos/pesos
+      // garantindo que o cartão retorne imediatamente à fila sem contaminar o modelo FSRS-6.
+      if (shouldResetFsrs) {
+        await tx.cardFSRSData.updateMany({
+          where: {
+            flashcardId: id,
+            userId: userId,
+          },
+          data: {
+            stability: 0,
+            difficulty: 0,
+            elapsedDays: 0,
+            scheduledDays: 0,
+            reps: 0,
+            lapses: 0,
+            learningSteps: 0,
+            state: CardState.NEW, // Retorna ao estado primordial reconhecido pelo ts-fsrs
+            lastReview: null,
+            due: new Date(), // Enfileira instantaneamente para reaprendizado
           },
         });
       }
@@ -102,32 +200,30 @@ export class FlashcardService {
     });
   }
 
-  /**
-   * FLUXO DE ANONIMIZAÇÃO IRREVERSÍVEL (LGPD / GDPR)
-   * Este método exemplifica por que a deleção do CardFSRSData é segura e necessária.
-   */
-  async anonymizeFlashcard(userId: string, id: string): Promise<PrismaFlashcard> {
+  async anonymizeFlashcard(
+    userId: string,
+    id: string,
+  ): Promise<PrismaFlashcard> {
     const flashcard = await this.prisma.flashcard.findUnique({
       where: { id },
       include: { deck: true },
     });
 
-    if (!flashcard || flashcard.deck.creatorId !== userId || flashcard.deck.isArchived) {
-      throw new NotFoundException('Flashcard não encontrado, acesso negado ou baralho já excluído.');
+    if (
+      !flashcard ||
+      flashcard.deck.creatorId !== userId ||
+      flashcard.deck.isArchived
+    ) {
+      throw new NotFoundException(
+        'Flashcard não encontrado, acesso negado ou baralho já excluído.',
+      );
     }
 
-    // Transação Atômica: Garante que ou tudo acontece, ou nada acontece (Rollback em caso de falha)
     return this.prisma.$transaction(async (tx) => {
-      // 1. A DELEÇÃO SEGURA: Removemos a "Folha da Árvore".
-      // Isso tira o cartão da fila de revisões futuras de TODOS os estudantes matriculados.
-      // O banco de dados não quebra pois não existem Foreign Keys apontando PARA esta tabela.
       await tx.cardFSRSData.deleteMany({
         where: { flashcardId: id },
       });
 
-      // 2. A ANONIMIZAÇÃO FÍSICA: O "Galho da Árvore" (Flashcard) continua existindo, 
-      // mas seu conteúdo humano legível é permanentemente destruído.
-      // Os "ReviewLogs" passados continuam apontando para este ID, preservando a matemática do ML.
       return tx.flashcard.update({
         where: { id },
         data: {

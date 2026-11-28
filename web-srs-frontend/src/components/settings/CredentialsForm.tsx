@@ -35,7 +35,16 @@ export const CredentialsForm: React.FC<CredentialsFormProps> = ({
       const { error } = await supabase.auth.updateUser(updates);
       if (error) throw error;
 
-      showToast("Credenciais atualizadas com sucesso!", "success");
+      // RF16: orienta explicitamente quando há troca de e-mail, pois o Supabase Auth
+      // exige confirmação via link antes de efetivar o novo endereço.
+      const successMessage =
+        updates.email && updates.password
+          ? "Senha atualizada! Verifique sua caixa de entrada para confirmar a troca de e-mail."
+          : updates.email
+            ? "Solicitação enviada! Confirme o link no seu e-mail para concluir a alteração."
+            : "Senha atualizada com sucesso!";
+
+      showToast(successMessage, "success");
       onClose(); // O componente encerra seu ciclo de vida.
     } catch (err: unknown) {
       if (err instanceof Error) {

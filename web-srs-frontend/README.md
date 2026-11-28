@@ -1,73 +1,33 @@
-# React + TypeScript + Vite
+# Web SRS Frontend (`web-srs-frontend`)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Interface web construída com **React 19, TypeScript, Vite, TailwindCSS v4 e Apollo Client v4.2.7**, operando sob o padrão **Terminal Burro (`SSOT`)** onde toda a matemática FSRS-6 e os limites de fila residem no backend.
 
-Currently, two official plugins are available:
+## Diretrizes Arquiteturais Estritas
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Layout (`UI01`):** uso exclusivo de **Flexbox**; CSS Grid e `@apply` são proibidos e bloqueados automaticamente via `eslint.config.js`.
+- **Tipagem e Fast Refresh:** zero `any`; separação estrita entre arquivos `.types.ts` e componentes `.tsx` (somente exportações nomeadas).
+- **Latência Zero vs. Bloqueio Físico (`UI04`):** rotinas de revisão e edições otimistas usam `optimisticResponse` no Apollo Client; rotas de autenticação e exclusão LGPD aplicam bloqueio físico contra duplo envio.
+- **Acessibilidade e Curadoria (`UI05`):** modais protegidos por `useFocusTrap` (`role="dialog"`, `aria-modal="true"`), atalhos integrais na sessão de estudo (`Espaço`/`Enter`, `1`–`4`, `Esc`) e `<MarkdownRenderer />` com KaTeX encapsulado em `ErrorBoundary`.
 
-## React Compiler
+## Configuração (`.env.local`)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Crie o arquivo `.env.local` a partir de [`.env.example`](.env.example):
 
-## Expanding the ESLint configuration
+- `VITE_API_URL`: URL do endpoint GraphQL do backend (ex.: `http://localhost:3000/graphql`).
+- `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`: credenciais públicas do Supabase Auth.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Comandos Principais
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+```powershell
+# Instalar dependências e gerar tipos GraphQL (lê ../api-srs-backend/src/schema.gql)
+npm install
+npm run generate
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+# Desenvolvimento (http://localhost:5173)
+npm run dev
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
-
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+# Validação e Build de produção
+npm run lint
+npx vitest run
+npm run build
 ```

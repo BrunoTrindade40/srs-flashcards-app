@@ -7,6 +7,8 @@ import { EditDeckModal } from "../components/EditDeckModal";
 import { EditFlashcardModal } from "../components/EditFlashcardModal";
 import { DeckHeader } from "../components/DeckHeader";
 import { FlashcardList } from "../components/FlashcardList";
+// [STAND BY - FASE 3 / RF13]: Geração de Flashcards com IA fora do escopo da Fase 1
+// import { GenerateFlashcardsModal } from "../components/GenerateFlashcardsModal";
 
 import { useDeckDetails, type EditingCardState } from "../hooks/useDeckDetails";
 import { useToast } from "../hooks/useToast";
@@ -26,6 +28,7 @@ export const DeckDetails: React.FC = () => {
     error,
     hasMore,
     visibleFlashcards,
+    totalCount,
     handleLoadMore,
     deletingDeck,
     handleSaveEdit,
@@ -36,6 +39,8 @@ export const DeckDetails: React.FC = () => {
 
   // 2. Transição Limpa: UI States isolados do Motor Apollo
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  // [STAND BY - FASE 3 / RF13]
+  // const [isGenerateAiOpen, setIsGenerateAiOpen] = useState(false);
   const [isEditDeckOpen, setIsEditDeckOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<EditingCardState | null>(null);
   const [deletingCardId, setDeletingCardId] = useState<string | null>(null);
@@ -52,6 +57,13 @@ export const DeckDetails: React.FC = () => {
   // impedindo a remontagem destrutiva de Event Listeners nos Modais filhos.
   const openCreateModal = useCallback(() => setIsCreateOpen(true), []);
   const closeCreateModal = useCallback(() => setIsCreateOpen(false), []);
+
+  // [STAND BY - FASE 3 / RF13]
+  // const openGenerateAiModal = useCallback(() => setIsGenerateAiOpen(true), []);
+  // const closeGenerateAiModal = useCallback(
+  //   () => setIsGenerateAiOpen(false),
+  //   [],
+  // );
 
   const openEditDeckModal = useCallback(() => setIsEditDeckOpen(true), []);
   const closeEditDeckModal = useCallback(() => setIsEditDeckOpen(false), []);
@@ -74,12 +86,20 @@ export const DeckDetails: React.FC = () => {
       // Regra 6: Padrão Booleano Absoluto para objetos mutáveis
       if (editingCard === null) return;
 
+      const hasContentChanged =
+        frontContent !== editingCard.frontContent.trim() ||
+        backContent !== editingCard.backContent.trim();
+
       handleSaveEdit(
         editingCard.id,
         frontContent,
         backContent,
         sourceContext,
         resetProgress,
+        editingCard.aiModelSource,
+        editingCard.isEditedAfterAi,
+        editingCard.state,
+        hasContentChanged,
       );
       setEditingCard(null);
     },
@@ -129,7 +149,7 @@ export const DeckDetails: React.FC = () => {
           to="/dashboard"
           className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-slate-200 transition-colors bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg border border-slate-700 shadow-sm"
         >
-          <span> Voltar ao Dashboard</span>
+          <span>← Voltar ao Dashboard</span>
         </Link>
       </div>
 
@@ -139,14 +159,18 @@ export const DeckDetails: React.FC = () => {
         description={deck.description ?? null}
         isArchived={deck.isArchived}
         flashcardsCount={deck.flashcards?.length ?? 0}
+        dueCardsCount={deck.dueCardsCount ?? 0}
         onToggleArchive={handleToggleArchive}
         onEditDeck={openEditDeckModal}
         onDeleteDeck={openDeleteDeckModal}
         onCreateCard={openCreateModal}
+        // [STAND BY - FASE 3 / RF13]
+        // onGenerateWithAi={openGenerateAiModal}
       />
 
       <FlashcardList
         flashcards={visibleFlashcards}
+        totalCount={totalCount}
         hasMore={hasMore}
         onLoadMore={handleLoadMore}
         onEditCard={setEditingCard}
@@ -158,11 +182,22 @@ export const DeckDetails: React.FC = () => {
         <CreateFlashcardModal deckId={deck.id} onClose={closeCreateModal} />
       )}
 
+      {/* [STAND BY - FASE 3 / RF13]: Geração de Flashcards com IA fora do escopo da Fase 1 (MVP)
+      {isGenerateAiOpen && (
+        <GenerateFlashcardsModal
+          deckId={deck.id}
+          deckTitle={deck.title}
+          onClose={closeGenerateAiModal}
+        />
+      )}
+      */}
+
       {editingCard !== null && (
         <EditFlashcardModal
           initialFrontContent={editingCard.frontContent}
           initialBackContent={editingCard.backContent}
           initialSourceContext={editingCard.sourceContext}
+          initialState={editingCard.state}
           onClose={closeEditingCard}
           onSave={onSaveEdit}
         />

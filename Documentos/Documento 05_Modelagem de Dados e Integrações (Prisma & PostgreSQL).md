@@ -2,7 +2,8 @@
 # Documento: Modelagem de Dados e Integrações (Prisma & PostgreSQL)
 Área: Engenharia de Dados e Integrações de Sistema
 Data de geração: 2026-09-14
-Status: Revisado
+Última revisão: 2026-11-27
+Status: Consolidado (Fase 1 / TCC 1)
 Fontes utilizadas: Levantamento de Requisitos, SOP EdTech Guidelines, Documento 04_Arquitetura de Software e Estrutura de Repositório
 ---
 
@@ -10,8 +11,8 @@ Este documento delineia a infraestrutura do banco de dados, estabelecendo as dir
 
 ## 1. Diretrizes Globais de Persistência
 
-- **Engine de Banco de Dados:** O sistema utiliza o PostgreSQL modelado estritamente através do Prisma ORM.
-- **Segurança de Conexão (RNF03):** O Prisma Client será instanciado sem a passagem de propriedades de gerenciamento de estado obsoletas (ex: parâmetros `management` descontinuados), mitigando falhas silenciosas de rede e garantindo alocação limpa no connection pool.
+- **Engine de Banco de Dados:** O sistema utiliza o PostgreSQL modelado estritamente através do Prisma ORM (v7 com `@prisma/adapter-pg`).
+- **Segurança de Conexão e Isolamento PostgREST (RNF03):** O Prisma Client é instanciado sem propriedades obsoletas (isento de chaves `management`), mitigando falhas silenciosas de rede e garantindo alocação limpa no connection pool. O schema `public` permanece isolado do PostgREST do Supabase (`anon` e `authenticated` sem privilégios `USAGE`/`SELECT`), mantendo a API GraphQL do NestJS/Prisma como única camada de acesso autorizada.
 
 ## 2. Entidades de Domínio e Conformidade Legal (LGPD)
 
@@ -19,8 +20,13 @@ O ciclo de vida do estudante possui rastreabilidade financeira e auditoria jurí
 
 - **User (Estudante):** Armazena os dados primários de acesso (id em formato UUID, authId do Supabase, name, email).
 - **Controle de Portabilidade (RF14):** A entidade conta com o campo `lastDataExportAt`. Este controle registra o timestamp da última exportação de dados (CSV/JSON), regendo limites de taxa (rate limits) e auditoria para a funcionalidade do Direito à Portabilidade Direcionada de Dados.
-- **Anonimização Irreversível (RNF08 / RF15):** Em observância ao Direito ao Esquecimento da LGPD, a coluna `isAnonymized` (padrão `false`) atua como flag de conformidade. O acionamento da exclusão de conta provoca o Hard Delete físico dos Identificadores Pessoais (PIIs) nas tabelas locais e no provedor Supabase Auth. Simultaneamente, o backend reatribui todas as tabelas estatísticas (`ReviewLog`, `CardFSRSData`) a um UUID randômico, preservando a inteligência dos parâmetros do modelo estocástico FSRS. Práticas de "Soft Delete" são sumariamente proibidas.
-  - _Nota de Implementação (RNF08):_ Para garantir a integridade referencial nas tabelas `ReviewLog` e `CardFSRSData` sem violar a LGPD, o backend criará um registro "fantasma" na tabela `User` com o novo UUID randômico gerado e seus campos de Identificação Pessoal anulados (`name` = null, `email` = 'anon-' + uuid + '@invalid', `isAnonymized` = true). Outra alternativa é isolar e migrar a telemetria para um datastore analítico desvinculado antes da deleção.
+- **Anonimização Irreversível (RNF08 / RF15):** Em observância ao Direito ao Esquecimento da LGPD, a coluna `isAnonymized` (padrão `false`) atua como flag de conformidade. O acionamento da exclusão de conta executa uma transação atômica `prisma.$transaction` (com timeout estendido de `15000 ms`) em **5 etapas**:
+  1. Cria um usuário "fantasma" com novo UUID randômico e campos de Identificação Pessoal anulados (`name: null`, `email: 'anon-' + uuid + '@invalid'`, `authId: 'anon_' + uuid`, `isAnonymized: true`);
+  2. Sanitiza textos livres e mídias de `Deck` e `Flashcard` privados (`[Conteúdo anonimizado — LGPD]`) e transfere a posse de todos os `Deck`s do autor (`isArchived: true`, `isPublic: false`) para o fantasma — neutralizando a cascata `User -> Deck -> Flashcard -> ReviewLog/CardFSRSData`;
+  3. Transfere toda a telemetria FSRS-6 (`CardFSRSData` e `ReviewLog`) para o UUID randômico do fantasma;
+  4. Executa o **Hard Delete** físico do registro `User` original no PostgreSQL (removendo `Enrollment`, `StudySession` e `BiometricLog` por cascata);
+  5. Executa o **Hard Delete** definitivo das credenciais no Supabase Auth (`deleteUser(authId, false)`) utilizando `SUPABASE_SECRET_KEY` (com fallback `SUPABASE_SERVICE_ROLE_KEY`) ainda dentro do callback transacional para disparar rollback completo no banco caso a API externa falhe.
+  - Práticas de "Soft Delete" são sumariamente proibidas.
 
 ## 3. Gestão de Conteúdo e Proteção de Negócios
 
@@ -35,10 +41,10 @@ A divisão de ecossistemas (Autoral vs. Comercial) sustenta o Marketplace (RF08)
 
 As tabelas associadas ao avanço cognitivo suportam picos de requisição diários sem degradar o backend.
 
-- **CardFSRSData (Estado de Memória):** Entidade associada em 1:1 por par (Flashcard, User), isolando os coeficientes estocásticos do motor (Stability, Difficulty, Lapses).
-  - **Performance Diária (RNF04):** O agendamento das revisões será escalado por um índice composto `@@index([userId, due])`, viabilizando os filtros ordenados no Motor de Sessão de Estudo em tempo logarítmico O(log n). A indexação apenas em B-Tree sobre o campo `due` é insuficiente.
-  - **Leech Protection (RN07):** Para resguardar a fadiga do usuário, flashcards que ultrapassem o limiar de falhas sucessivas recebem a atualização definindo o status como `SUSPENDED_STATE = 4` e a data de agendamento (`due`) para `2099-12-31`.
-  - _Arquitetura de Interceptação:_ O bloqueio será implementado no `study.service.ts`, que operará na interceptação deste estado ANTES da invocação do pacote estocástico. A biblioteca externa `ts-fsrs` do motor FSRS-6 mapeia internamente os estados cognitivos 0 a 3, inviabilizando processamentos do `state = 4`, que corromperiam o pipeline do algoritmo.
+- **CardFSRSData (Estado de Memória):** Entidade associada em 1:1 por par (Flashcard, User), isolando os coeficientes estocásticos do motor (`stability`, `difficulty`, `elapsedDays`, `scheduledDays`, `reps`, `lapses`, `learningSteps`, `state`). O campo `learningSteps` (`Int @default(0)`) persiste o passo intradiário atual do FSRS-6 (`enable_short_term: true`), evitando retorno repetido ao passo `0` durante a fase de aprendizado/reaprendizado.
+  - **Performance Diária (RNF04):** O agendamento das revisões é escalado pelo índice composto `@@index([userId, due])`, viabilizando os filtros ordenados no Motor de Sessão de Estudo em tempo logarítmico O(log n). A indexação apenas em B-Tree sobre o campo `due` é insuficiente.
+  - **Leech Protection (RN07):** Para resguardar a fadiga do usuário, flashcards que ultrapassem o limiar de `8` falhas (`lapses >= 8`) recebem o estado nominal **`CardState.SUSPENDED`** (do Enum Prisma `CardState`: `NEW`, `LEARNING`, `REVIEW`, `RELEARNING`, `SUSPENDED`) e a data de agendamento (`due`) fixada em `2099-12-31`, com reativação automática para `CardState.NEW` e `learningSteps = 0` ao editar Frente ou Verso.
+  - _Arquitetura de Interceptação:_ O bloqueio é implementado no `study.service.ts`, que intercepta o estado `CardState.SUSPENDED` ANTES da invocação do pacote estocástico. A biblioteca externa `ts-fsrs` do motor FSRS-6 mapeia exclusivamente os estados cognitivos `0` a `3` (`NEW`, `LEARNING`, `REVIEW`, `RELEARNING`), inviabilizando o processamento direto de `CardState.SUSPENDED`, que corromperia o pipeline do algoritmo.
 - **ReviewLog (Dataset de Otimização):** Tabela de natureza append-only que registra a auditoria cognitiva por inserção de autoavaliação (RF05).
   - **Otimização Analítica (RNF04):** Para a consolidação rápida de gráficos no Dashboard (RF06), os resumos desta tabela adotam o índice composto `@@index([userId, createdAt])`.
   - **Sincronização PWA Offline (RNF07):** Para o descarregamento assíncrono perante a intermitência de rede local do usuário, a resolução de concorrência dos registros do PWA operará adotando a estratégia de **idempotência via UUID gerado no cliente**. O backend processará os envios em lote através do método `createMany` acompanhado da diretiva `skipDuplicates`. O campo `version` (Int) será mantido exclusivamente como um controle secundário de ordenação de eventos no tempo, sem atuar na resolução arbitrária de conflitos destrutivos (_Last-Write-Wins_), garantindo que a natureza estrita de _append-only_ da tabela de logs não sofra mutações corruptivas. A entidade `CardFSRSData` não detém versionamento próprio, sendo um reflexo das execuções enfileiradas derivadas dos logs.

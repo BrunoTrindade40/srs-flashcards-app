@@ -1,6 +1,6 @@
-// 🔵 SUGESTÃO: Injeção do React para tipagem do FC
 import React, { useState } from "react";
 import { useMutation } from "@apollo/client/react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import { useToast } from "../../hooks/useToast";
 import { ANONYMIZE_ME } from "../../lib/graphql/settings";
@@ -9,28 +9,36 @@ import type { DangerZoneProps } from "./DangerZone.types";
 export const DangerZone: React.FC<DangerZoneProps> = ({ onClose }) => {
   const { showToast } = useToast();
   const { logout } = useAuth();
+  const navigate = useNavigate();
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
   const [anonymizeMe, { loading: anonymizing }] = useMutation(ANONYMIZE_ME);
 
+  // Operação irreversível: exige bloqueio físico anti-Double Submit (`disabled={anonymizing}`,
+  // Base Canônica §16) e delega a purga da sessão/cache exclusivamente ao AuthProvider (§43).
   const handleDeleteAccount = async () => {
     try {
+      // 1. Executa a Anonimização Irreversível atômica no backend (PostgreSQL + Supabase Auth)
       await anonymizeMe();
+
+      // 2. Delega encerramento local da sessão e `client.clearStore()` para o AuthProvider (§43),
+      // evitando `logout?scope=global` (403) pois `anonymizeMe()` já executou Hard Delete no Supabase Auth.
+      await logout({ localOnly: true });
+
       showToast(
         "Direito ao esquecimento exercido. Seus dados foram anonimizados irreversivelmente.",
         "success",
       );
 
-      try {
-        await logout();
-        onClose();
-      } catch {
-        // Fail-Safe em caso de erro do ciclo de purga
-        window.location.href = "/";
-      }
+      onClose();
+      // Substitui a entrada do histórico para impedir retorno à área autenticada via "Voltar"
+      navigate("/", { replace: true });
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        showToast(`Erro na deleção de conta: ${err.message}`, "error");
-      }
+      // Type Guard estrito + feedback obrigatório (Anti-Silent Fail — Base Canônica §2 e §16)
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Erro inesperado ao excluir a conta.";
+      showToast(`Erro na deleção de conta: ${message}`, "error");
     }
   };
 
@@ -44,7 +52,6 @@ export const DangerZone: React.FC<DangerZoneProps> = ({ onClose }) => {
           Ao excluir sua conta, você exerce o <b>direito ao esquecimento</b>.
           Seus dados sofrerão anonimização irreversível.
         </p>
-
         {!showConfirmDelete ? (
           <button
             type="button"
@@ -60,7 +67,7 @@ export const DangerZone: React.FC<DangerZoneProps> = ({ onClose }) => {
               type="button"
               disabled={anonymizing}
               onClick={() => setShowConfirmDelete(false)}
-              className="w-full sm:w-auto px-3 py-2 bg-slate-800 text-slate-300 font-bold text-[11px] rounded-lg border border-slate-700 hover:bg-slate-700 transition-all cursor-pointer"
+              className="w-full sm:w-auto px-3 py-2 bg-slate-800 text-slate-300 font-bold text-[11px] rounded-lg border border-slate-700 hover:bg-slate-700 transition-all cursor-pointer disabled:opacity-50"
             >
               Cancelar
             </button>

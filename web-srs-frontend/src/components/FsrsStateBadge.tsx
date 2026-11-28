@@ -1,50 +1,62 @@
 import React from "react";
-import { FsrsState, isValidFsrsState } from "../domain/fsrs";
+import type { CardState } from "../gql/graphql";
+import { CARD_STATES, isValidCardState } from "../domain/fsrs";
 import type { FsrsStateBadgeProps } from "./FsrsStateBadge.types";
 
 /**
- * 1. Padrão Dictionary / Tabela de Espalhamento (Lookup Table).
- * Utilizando `Record<FsrsState, ...>`, o TypeScript obriga que TODOS os estados
- * do FSRS sejam mapeados. Isso substitui o `_exhaustiveCheck` de forma nativa.
- * Se `FsrsState` ganhar um novo estado no futuro, este arquivo quebrará no build.
+ * Tabela de espalhamento (Lookup Table) cobrindo todos os 5 estados do Enum CardState.
+ * O uso de `Record<CardState, ...>` força verificação exaustiva em build time.
  */
-const STATE_CONFIG: Record<FsrsState, { label: string; colorClass: string }> = {
-  [FsrsState.NEW]: {
+const STATE_CONFIG: Record<
+  CardState,
+  { label: string; colorClass: string; tooltip: string }
+> = {
+  [CARD_STATES.NEW]: {
     label: "Novo",
     colorClass: "bg-blue-950 text-blue-400 border-blue-900",
+    tooltip: "Cartão inédito aguardando a primeira sessão de estudo.",
   },
-  [FsrsState.LEARNING]: {
+  [CARD_STATES.LEARNING]: {
     label: "Aprendendo",
     colorClass: "bg-amber-950 text-amber-400 border-amber-900",
+    tooltip: "Cartão em fase inicial de consolidação (RN03).",
   },
-  [FsrsState.REVIEW]: {
+  [CARD_STATES.REVIEW]: {
     label: "Revisão",
     colorClass: "bg-emerald-950 text-emerald-400 border-emerald-900",
+    tooltip: "Cartão graduado em agendamento espaçado pelo FSRS-6.",
   },
-  [FsrsState.RELEARNING]: {
+  [CARD_STATES.RELEARNING]: {
     label: "Reaprendendo",
     colorClass: "bg-rose-950 text-rose-400 border-rose-900",
+    tooltip: "Cartão em reaprendizagem após um lapso de memória.",
+  },
+  [CARD_STATES.SUSPENDED]: {
+    label: "Suspenso (Leech)",
+    colorClass:
+      "bg-fuchsia-950/80 text-fuchsia-300 border-fuchsia-700/80 ring-1 ring-fuchsia-500/20",
+    tooltip:
+      "Pausado por excesso de falhas (RN07). Edite a frente ou o verso para reativar.",
   },
 };
 
 export const FsrsStateBadge: React.FC<FsrsStateBadgeProps> = ({ rawState }) => {
-  // 2. Padrão Bouncer: Higienização da fronteira de rede (Network Boundary)
-  if (!isValidFsrsState(rawState)) {
+  // Padrão Bouncer (Base Canônica §35): protege contra nulos ou strings fora do contrato
+  if (!isValidCardState(rawState)) {
     return (
-      <div className="flex items-center justify-center px-2 py-1 bg-slate-800 text-slate-400 border border-slate-700 rounded text-[10px] uppercase tracking-wider font-bold">
+      <div className="inline-flex items-center justify-center px-2 py-0.5 bg-slate-800 text-slate-400 border border-slate-700 rounded text-[10px] uppercase tracking-wider font-bold">
         Desconhecido
       </div>
     );
   }
 
-  // 3. Acesso Imutável O(1)
-  // Como `isValidFsrsState` é um Type Guard, `rawState` agora é reconhecido como FsrsState
-  const { label, colorClass } = STATE_CONFIG[rawState];
+  const { label, colorClass, tooltip } = STATE_CONFIG[rawState];
 
-  // 4. Renderização 100% Flexbox
+  // Layout estritamente em Flexbox (Base Canônica §3 / UI01)
   return (
     <div
-      className={`flex items-center justify-center px-2 py-1 border rounded text-[10px] uppercase tracking-wider font-bold shadow-sm ${colorClass}`}
+      title={tooltip}
+      className={`inline-flex items-center justify-center px-2 py-0.5 border rounded text-[10px] uppercase tracking-wider font-bold shadow-sm ${colorClass}`}
     >
       {label}
     </div>
