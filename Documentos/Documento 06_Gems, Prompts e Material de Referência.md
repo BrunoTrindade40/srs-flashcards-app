@@ -134,16 +134,17 @@ As decisões de engenharia de software e design de interação da plataforma for
 - BJORK, R. A. Memory and metamemory considerations in the training of human beings. In: METCALFE, J.; SHIMAMURA, A. (Eds.). **Metacognition: Knowing about knowing**. Cambridge, MA: MIT Press, 1994. p. 185-205.
 - DUNLOSKY, J. et al. Improving Students' Learning With Effective Learning Techniques: Promising Directions From Cognitive and Educational Psychology. **Psychological Science in the Public Interest**, v. 14, n. 1, p. 4-58, 2013.
 - EBBINGHAUS, H. **Memory: A Contribution to Experimental Psychology**. Nova York: Dover, 1964. (Trabalho original publicado em 1885).
-- FOGG, B. J. A Behavior Model for Persuasive Design. In: **Proceedings of the 4th International Conference on Persuasive Technology**. Nova York: ACM, 2009. p. 1-7.
+- FOGG, B. J. A Behavior Model for Persuasive Design. In: **INTERNATIONAL CONFERENCE ON PERSUASIVE TECHNOLOGY**, 4., 2009, Claremont. Proceedings [...]. Nova York: ACM, 2009. Art. 40, p. 1-7. DOI: 10.1145/1541948.1541999.
 - KARPICKE, J. D.; ROEDIGER, H. L. The critical importance of retrieval for learning. **Science**, v. 319, n. 5865, p. 966-968, 2008.
 - MAYER, R. E. **Multimedia Learning**. Cambridge: Cambridge University Press, 2001.
 - RYAN, R. M.; DECI, E. L. Self-determination theory and the facilitation of intrinsic motivation, social development, and well-being. **American Psychologist**, v. 55, n. 1, p. 68-78, 2000.
-- WOZNIAK, P. A.; BIEDALAK, M. The SuperMemo method of optimization of learning. **Informatyka**, v. 10, p. 1-9, 1992.
-- YE, S. et al. A Stochastic Shortest Path Algorithm for Optimizing Spaced Repetition Scheduling. In: **Proceedings of the 28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining**. Nova York: ACM, 2022. p. 438-449.
+- WOŹNIAK, P. A.; BIEDALAK, K. The SuperMemo method - optimization of learning. **Informatyka**, n. 10, p. 1-9, 1992.
+- WOŹNIAK, P. A.; GORZELAŃCZYK, E. J. Optimization of repetition spacing in the practice of learning. **Acta Neurobiologiae Experimentalis**, v. 54, n. 1, p. 59-62, 1994.
+- YE, J.; SU, J.; CAO, Y. A Stochastic Shortest Path Algorithm for Optimizing Spaced Repetition Scheduling. In: **PROCEEDINGS OF THE 28TH ACM SIGKDD CONFERENCE ON KNOWLEDGE DISCOVERY AND DATA MINING (KDD '22)**, 2022, Washington, DC. Proceedings [...]. Nova York: ACM, 2022. p. 4381-4390. DOI: 10.1145/3534678.3539081.
 
 ## 4. PRÓXIMOS PASSOS
 
 1. **Materialização dos Gems (Concluído):** Os dois Gems originais e o agente construtor foram consolidados como skills reutilizáveis versionadas em `.agents/skills/` (`especialista-mentor-edtech-v2`, `revisor-codigo-senior-v2` e `web-dev-specialist-v2`), preservando as instruções canônicas de cada papel e os respectivos formatos de resposta.
-2. **Verificação Bibliográfica Final:** Conferir na fonte primária as faixas de páginas de FOGG (p. 1-7) e YE (p. 438-449) e o título de WOZNIAK antes da entrega definitiva à banca.
+2. **Verificação Bibliográfica Final (Concluído):** Referências de FOGG (2009, Art. 40, p. 1-7), YE; SU; CAO (2022, p. 4381-4390) e WOŹNIAK; BIEDALAK (1992) / WOŹNIAK; GORZELAŃCZYK (1994, p. 59-62) conferidas diretamente nos PDFs primários em `D:\Documentos - TCC\02_Referencias\`.
 
 **Item encerrado:** o alinhamento do PWA Offline (RNF07) foi concluído — o Documento 05 já adota idempotência via UUID; o caminho da SOP foi confirmado na raiz do repositório (`SOP_EdTech_Guidelines.md`).
