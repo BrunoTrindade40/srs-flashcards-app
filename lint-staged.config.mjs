@@ -35,14 +35,22 @@ export default {
       `npm --prefix api-srs-backend run lint:files -- ${args}`,
     ];
   },
-  // Frontend React/Vite: ignora artefatos auto-gerados de GraphQL Codegen (`src/gql/`),
+  // Frontend React/Vite + E2E Playwright: ignora artefatos auto-gerados de GraphQL Codegen (`src/gql/`),
   // formata com Prettier (singleQuote: false) e valida ESLint (incluindo bloqueio UI01/any)
-  'web-srs-frontend/{src,tests}/**/*.{ts,tsx}': (files) => {
+  'web-srs-frontend/{src,tests,e2e}/**/*.{ts,tsx}': (files) => {
     const filtered = files.filter(
       (file) => !file.replaceAll('\\', '/').includes('/src/gql/'),
     );
     if (filtered.length === 0) return [];
     const relFiles = toSubprojectRelative('web-srs-frontend', filtered);
+    const args = relFiles.map(quote).join(' ');
+    return [
+      `npm --prefix web-srs-frontend run format:files -- ${args}`,
+      `npm --prefix web-srs-frontend run lint:files -- ${args}`,
+    ];
+  },
+  'web-srs-frontend/playwright.config.ts': (files) => {
+    const relFiles = toSubprojectRelative('web-srs-frontend', files);
     const args = relFiles.map(quote).join(' ');
     return [
       `npm --prefix web-srs-frontend run format:files -- ${args}`,

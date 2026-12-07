@@ -96,3 +96,32 @@ jobs:
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_ANON_KEY: ci-dummy-anon-key
         run: npm run build
+
+  e2e:
+    name: E2E Navegador (Playwright Chromium)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web-srs-frontend
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v5
+
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web-srs-frontend/package-lock.json
+
+      - name: Instalar dependências (lockfile estrito)
+        run: npm ci
+
+      - name: Sincronizar tipos GraphQL (Codegen a partir de schema.gql)
+        run: npm run generate
+
+      - name: Instalar Chromium do Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Executar testes E2E no navegador real
+        run: npm run test:e2e

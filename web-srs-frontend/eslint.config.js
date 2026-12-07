@@ -6,7 +6,16 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "build", "coverage", "src/gql/**/*"] },
+  {
+    ignores: [
+      "dist",
+      "build",
+      "coverage",
+      "playwright-report",
+      "test-results",
+      "src/gql/**/*",
+    ],
+  },
   {
     files: ["**/*.{ts,tsx}"],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
@@ -45,6 +54,16 @@ export default tseslint.config(
         }
       ]
 
+    },
+  },
+  {
+    // Ambiente Playwright mistura Node.js (`process.env`, runners) e DOM (`page.evaluate`)
+    files: ["playwright.config.ts", "e2e/**/*.ts"],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        ...globals.node,
+      },
     },
   },
   // Desativa regras estilísticas do ESLint que conflitem com o Prettier (sempre por último)
