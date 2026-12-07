@@ -1,0 +1,32 @@
+{
+  "name": "srs-flashcards-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Orquestrador de DX e qualidade do monorepo srs-flashcards-app (TCC I & II — UVV)",
+  "scripts": {
+    "prepare": "husky",
+    "dev": "concurrently -n BACK,FRONT -c blue,green \"npm --prefix api-srs-backend run start:dev\" \"npm --prefix web-srs-frontend run dev\"",
+    "dev:back": "npm --prefix api-srs-backend run start:dev",
+    "dev:front": "npm --prefix web-srs-frontend run dev",
+    "lint:back": "npm --prefix api-srs-backend run lint:check",
+    "lint:front": "npm --prefix web-srs-frontend run lint:check",
+    "lint": "npm run lint:back && npm run lint:front",
+    "typecheck:back": "npm --prefix api-srs-backend run typecheck",
+    "typecheck:front": "npm --prefix web-srs-frontend run typecheck",
+    "typecheck": "npm run typecheck:back && npm run typecheck:front",
+    "test:back": "npm --prefix api-srs-backend test -- --watchAll=false",
+    "test:back:e2e": "npm --prefix api-srs-backend run test:e2e",
+    "test:front": "npm --prefix web-srs-frontend run test:run",
+    "test:front:cov": "npm --prefix web-srs-frontend run test:cov",
+    "test": "npm run test:back && npm run test:back:e2e && npm run test:front",
+    "build:back": "npm --prefix api-srs-backend run build",
+    "build:front": "npm --prefix web-srs-frontend run build",
+    "build": "npm run build:back && npm run build:front",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0"
+  }
+}

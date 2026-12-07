@@ -4,3 +4,6 @@ commit.txt
 # Metadados de sistema operacional
 .DS_Store
 Thumbs.db
+
+# Dependências de DX da raiz do monorepo (concurrently, husky, lint-staged)
+/node_modules/

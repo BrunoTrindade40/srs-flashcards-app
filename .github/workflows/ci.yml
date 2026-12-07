@@ -1,0 +1,98 @@
+name: CI — Validação do Monorepo (Backend & Frontend)
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+# Cancela execuções obsoletas quando novos commits chegam na mesma branch/PR
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (NestJS + Prisma + Jest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api-srs-backend
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api-srs-backend/package-lock.json
+
+      - name: Instalar dependências (lockfile estrito)
+        run: npm ci
+
+      - name: Gerar Prisma Client
+        env:
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
+        run: npx prisma generate
+
+      - name: Auditoria ESLint (zero warnings, zero any)
+        run: npx eslint "src/**/*.ts" "test/**/*.ts" --max-warnings=0
+
+      - name: Verificação de tipos TypeScript
+        run: npx tsc --noEmit
+
+      - name: Testes unitários (Jest)
+        run: npm test -- --watchAll=false
+
+      - name: Testes E2E GraphQL (Supertest com Prisma mockado)
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
+          SUPABASE_URL: https://example.supabase.co
+          SUPABASE_ANON_KEY: ci-dummy-anon-key
+          SUPABASE_SECRET_KEY: ci-dummy-secret-key
+        run: npm run test:e2e
+
+      - name: Compilação de produção (NestJS)
+        env:
+          DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
+        run: npm run build
+
+  frontend:
+    name: Frontend (React 19 + Vite + Vitest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web-srs-frontend
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web-srs-frontend/package-lock.json
+
+      - name: Instalar dependências (lockfile estrito)
+        run: npm ci
+
+      - name: Sincronizar tipos GraphQL (Codegen a partir de schema.gql)
+        run: npm run generate
+
+      - name: Auditoria ESLint (UI01 Flexbox estrito, zero any, zero warnings)
+        run: npx eslint . --max-warnings=0
+
+      - name: Testes unitários e cobertura (Vitest + v8)
+        run: npm run test:cov
+
+      - name: Compilação de produção (TypeScript + Vite)
+        env:
+          VITE_API_URL: http://localhost:3000/graphql
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_ANON_KEY: ci-dummy-anon-key
+        run: npm run build
