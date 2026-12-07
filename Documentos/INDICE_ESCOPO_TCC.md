@@ -5,7 +5,7 @@ Instituição: Universidade Vila Velha (UVV) — Sistemas de Informação
 Autor: Bruno Santos Trindade
 Orientador: Prof. Renato Sousa Botacim
 Título (TCC I): Desenvolvimento de uma aplicação web baseada em flashcards, recuperação ativa e repetição espaçada utilizando o motor estocástico FSRS
-Última consolidação: 2026-11-27
+Última consolidação: 2026-12-07
 ---
 
 Este documento conecta a documentação técnica versionada no repositório (`d:\code\srs-flashcards-app\`) ao acervo acadêmico mestre (`D:\Documentos - TCC\`), estabelecendo a fronteira oficial entre **Fase 1 (TCC I — Ativa)** e **Fases 2 e 3 (Stand By)**.
@@ -71,3 +71,13 @@ Este documento conecta a documentação técnica versionada no repositório (`d:
 6. **Documentação técnica no repositório Git (Lote 3):** ✅ `Documentos 01–06`, `AGENTS.md`, `README.md` (raiz, backend e frontend) e `.env.example` (backend e frontend) 100% consolidados e alinhados ao código da Fase 1 (incluindo arquitetura de arquivamento `RF02`, limites `RN01` `0..500`, paginação Opção A `RNF04`, `useFocusTrap` e `CardState.SUSPENDED`).
 7. **Suítes automatizadas, builds e banco (Backend e Frontend):** ✅ Backend com **8/8 suítes unitárias (54/54 Jest)** + **1/1 suíte E2E GraphQL (3/3)**, `eslint`, `tsc --noEmit` e `npm run build` limpos, **11/11 migrations Prisma** aplicadas e schema `public` isolado do PostgREST; Frontend com **14/14 suítes ativas (45/45 Vitest + 1 `todo` Stand By)**, `npm run lint` ativo com `eslint-plugin-react-refresh` (**0 erros e 0 warnings**), `npm run build` (`graphql-codegen` + `tsc -b` + `vite build`) e auditoria estática zerados.
 8. **Validação E2E manual no navegador (Fase 1 / MVP):** ✅ **8/8 cenários aprovados em 27/11/2026**, cobrindo login sem race condition (`RF01`), CRUD + preview AST Markdown/KaTeX em tema escuro (`RF02`, `RF03`, `RF10`, `UI05`), motor de estudo FSRS-6 com `learningSteps`, *Learn Ahead* e `Escape` global (`RF04`, `RF05`, `RN01`, `RN03`, `UI04`), ajustes de rollover (`RN06`) e largura uniforme `max-w-7xl` (`UI02`), *Leech Protection* (`RN07`) + reset `RN02` + botão padronizado `dueCardsCount`, recuperação de senha (`RF16`) e anonimização irreversível LGPD (`RF15`/`RNF08`) auditada via SQL direto no Supabase (`old_user=0`, `ghost_user=1`, transferência de `CardFSRSData`, `ReviewLog` e `Deck`, e logout limpo sem `403`).
+
+---
+
+## 4. Base de Preparação e Decisões Registradas para o TCC II (07/12/2026)
+
+> *(Nota de governança: a implementação funcional da Fase 2 / TCC II permanece em **Stand By** até abertura formal pelo usuário.)*
+
+1. **Engenharia, DX, Seed e E2E Automatizado:** concluídos orquestrador na raiz (`npm run check`, `npm run dev`, `npm run test:front:cov`), alinhamento estrito de lint/formatação (`no-explicit-any: error` também no backend, `eslint-config-prettier`, Prettier dual-quote), Husky + `lint-staged`, CI no GitHub Actions em `@v5` (Node 24, 0 warnings), gerador determinístico de massa de dados FSRS-6 (`api-srs-backend/prisma/seed.ts`, 75 dias) e suíte E2E Playwright no Chromium (`5/5` testes + job paralelo `e2e` no CI).
+2. **Estratégia de Validação no TCC II (sem estudo piloto online):** decidido não conduzir estudo piloto online com voluntários reais em produção; a validação utilizará a massa determinística do `prisma/seed.ts` e as suítes automatizadas (Jest, Vitest e Playwright), devendo a redação da Seção 5.2 de `Tese.docx` ser ajustada quando iniciar a escrita do TCC II.
+3. **Notificações (`RN04`) e Stack TypeScript:** definido **Web Push (VAPID)** sobre o Service Worker do PWA (`RNF07`) como canal oficial para `RN04` (dispensando e-mail/SMTP) e mantido temporariamente o pareamento TypeScript `5.9.3` (backend) / `6.0.3` (frontend).
