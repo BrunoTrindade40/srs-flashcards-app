@@ -7,6 +7,7 @@ export default defineConfig({
   schema: 'prisma/schema.prisma',
   migrations: {
     path: 'prisma/migrations',
+    seed: 'ts-node prisma/seed.ts',
   },
   datasource: {
     // CORREÇÃO: Aponta estritamente para a conexão direta (Porta 5432).

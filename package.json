@@ -22,6 +22,8 @@
     "build:back": "npm --prefix api-srs-backend run build",
     "build:front": "npm --prefix web-srs-frontend run build",
     "build": "npm run build:back && npm run build:front",
+    "db:seed": "npm --prefix api-srs-backend run db:seed",
+    "db:seed:dry": "npm --prefix api-srs-backend run db:seed -- --dry-run",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build"
   },
   "devDependencies": {

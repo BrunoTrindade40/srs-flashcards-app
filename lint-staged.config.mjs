@@ -26,6 +26,15 @@ export default {
       `npm --prefix api-srs-backend run lint:files -- ${args}`,
     ];
   },
+  // Scripts de Seed do Prisma: seguem as mesmas regras de estilo/lint do backend
+  'api-srs-backend/prisma/seed*.ts': (files) => {
+    const relFiles = toSubprojectRelative('api-srs-backend', files);
+    const args = relFiles.map(quote).join(' ');
+    return [
+      `npm --prefix api-srs-backend run format:files -- ${args}`,
+      `npm --prefix api-srs-backend run lint:files -- ${args}`,
+    ];
+  },
   // Frontend React/Vite: ignora artefatos auto-gerados de GraphQL Codegen (`src/gql/`),
   // formata com Prettier (singleQuote: false) e valida ESLint (incluindo bloqueio UI01/any)
   'web-srs-frontend/{src,tests}/**/*.{ts,tsx}': (files) => {

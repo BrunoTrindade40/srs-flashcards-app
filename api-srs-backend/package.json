@@ -14,7 +14,7 @@
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
-    "lint:check": "eslint \"src/**/*.ts\" \"test/**/*.ts\" --max-warnings=0",
+    "lint:check": "eslint \"src/**/*.ts\" \"test/**/*.ts\" \"prisma/seed*.ts\" --max-warnings=0",
     "lint:files": "eslint --max-warnings=0",
     "format:files": "prettier --write",
     "typecheck": "tsc --noEmit",
@@ -25,6 +25,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "db:dev": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "db:seed": "ts-node prisma/seed.ts",
     "db:studio": "prisma studio"
   },
   "dependencies": {

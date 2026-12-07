@@ -21,10 +21,10 @@ jobs:
         working-directory: api-srs-backend
     steps:
       - name: Checkout do repositório
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Configurar Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -39,7 +39,7 @@ jobs:
         run: npx prisma generate
 
       - name: Auditoria ESLint (zero warnings, zero any)
-        run: npx eslint "src/**/*.ts" "test/**/*.ts" --max-warnings=0
+        run: npm run lint:check
 
       - name: Verificação de tipos TypeScript
         run: npx tsc --noEmit
@@ -69,10 +69,10 @@ jobs:
         working-directory: web-srs-frontend
     steps:
       - name: Checkout do repositório
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Configurar Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
