@@ -54,6 +54,15 @@ test.describe("Gestão de Baralhos, Configurações e LGPD (RF02 / RN01 / RN06 /
     page,
   }) => {
     const state = await setupMockBackend(page);
+    const apolloRefetchWarnings: string[] = [];
+    page.on("console", (msg) => {
+      if (
+        msg.type() === "warning" &&
+        msg.text().includes("Unknown query named")
+      ) {
+        apolloRefetchWarnings.push(msg.text());
+      }
+    });
     await loginAsTestStudent(page);
 
     // 1. Testa abertura do modal Ajustes e fechamento por Escape (useFocusTrap)
@@ -93,6 +102,7 @@ test.describe("Gestão de Baralhos, Configurações e LGPD (RF02 / RN01 / RN06 /
         dailyRolloverTime: "03:30",
       }),
     );
+    expect(apolloRefetchWarnings).toEqual([]);
 
     // 3. Reabre Ajustes e aciona Zona de Perigo (RF15 / RNF08 — Anonimização Irreversível)
     await page.getByRole("button", { name: /Ajustes/i }).click();

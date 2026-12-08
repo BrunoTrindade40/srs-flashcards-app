@@ -1,4 +1,4 @@
-import { useMutation } from "@apollo/client/react";
+import { useApolloClient, useMutation } from "@apollo/client/react";
 import React from "react";
 import { UPDATE_MY_SETTINGS } from "../../lib/graphql/settings";
 import { useToast } from "../../hooks/useToast";
@@ -6,11 +6,15 @@ import { validateSettingsInput } from "../../domain/validators";
 // 🟢 CORRIGIDO: Eliminação do Type anônimo. Importação limpa do contrato estrutural.
 import type { SettingsFormProps } from "./SettingsForm.types";
 
+// Queries cujo `dueCardsCount` depende das metas diárias (RN01) ou do horário de virada (RN06)
+const SETTINGS_AFFECTED_QUERIES = new Set(["GetMyDecks", "GetDeckDetails"]);
+
 export const SettingsForm: React.FC<SettingsFormProps> = ({
   initialData,
   onClose,
 }) => {
   const { showToast } = useToast();
+  const apolloClient = useApolloClient();
   // Removido o stateful loading visual.
   const [updateSettings] = useMutation(UPDATE_MY_SETTINGS);
 
@@ -46,6 +50,21 @@ export const SettingsForm: React.FC<SettingsFormProps> = ({
       return;
     }
 
+    // Consulta apenas queries atualmente montadas (ativas) no ApolloClient para evitar
+    // o warning `Unknown query named "GetDeckDetails"` quando Ajustes é salvo no Dashboard.
+    // Rotas não montadas já utilizam `cache-and-network` e revalidam ao serem abertas.
+    const activeRefetchQueries = Array.from(
+      new Set(
+        Array.from(apolloClient.getObservableQueries("active"))
+          .map((observableQuery) => observableQuery.queryName)
+          .filter(
+            (queryName): queryName is string =>
+              typeof queryName === "string" &&
+              SETTINGS_AFFECTED_QUERIES.has(queryName),
+          ),
+      ),
+    );
+
     // Execução Otimista (0ms delay perceptível); refetchQueries recalcula
     // `dueCardsCount` em background no SSOT após alteração de metas ou rollover (RN01 / RN06).
     updateSettings({
@@ -68,7 +87,7 @@ export const SettingsForm: React.FC<SettingsFormProps> = ({
           dailyRolloverTime,
         },
       },
-      refetchQueries: ["GetMyDecks", "GetDeckDetails"],
+      refetchQueries: activeRefetchQueries,
     }).catch((err: unknown) => {
       // Regra 16: Fallback de UI Otimista Falha interceptado via bloco de promessa
       if (err instanceof Error) {

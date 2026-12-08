@@ -14,6 +14,9 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],
+      // Filtra código gerado automaticamente pelo Codegen, contratos puros de tipos e bootstrap,
+      // preservando o padrão do Vitest 4 (sem forçar `include` sobre páginas Stand By da Fase 2).
+      exclude: ["src/gql/**", "**/*.types.ts", "**/*.d.ts", "src/main.tsx"],
     },
   },
 });
