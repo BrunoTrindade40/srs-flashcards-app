@@ -5,10 +5,10 @@ Instituição: Universidade Vila Velha (UVV) — Sistemas de Informação
 Autor: Bruno Santos Trindade
 Orientador: Prof. Renato Sousa Botacim
 Título (TCC I): Desenvolvimento de uma aplicação web baseada em flashcards, recuperação ativa e repetição espaçada utilizando o motor estocástico FSRS
-Última consolidação: 2026-12-07
+Última consolidação: 2026-12-12
 ---
 
-Este documento conecta a documentação técnica versionada no repositório (`d:\code\srs-flashcards-app\`) ao acervo acadêmico mestre (`D:\Documentos - TCC\`), estabelecendo a fronteira oficial entre **Fase 1 (TCC I — Ativa)** e **Fases 2 e 3 (Stand By)**.
+Este documento conecta a documentação técnica versionada no repositório (`d:\code\srs-flashcards-app\`) ao acervo acadêmico mestre (`D:\Documentos - TCC\`), estabelecendo a fronteira oficial entre **Fase 1 (TCC I — Concluída/Estável)**, **Fase 2 (TCC II — Ativa)** e **Fase 3 (Negócio — Stand By)**.
 
 ---
 
@@ -20,7 +20,7 @@ Este documento conecta a documentação técnica versionada no repositório (`d:
 3. `revisorCodigoSeniorRefeito.md` — Base canônica de qualidade de código (NestJS, Prisma, React 19, Apollo v4, Flexbox estrito, zero `any`). *(Obs.: `revisorCodigoSenior.legado.md` está superseded — não utilizar).*
 4. `Documentos/Documento 01_Fundamentação Científica e Cognitiva.md` — Base teórica e motor FSRS-6 (`ts-fsrs`).
 5. `Documentos/Documento 02_Especificação do MVP (Fase 1 _ TCC 1).md` — Escopo funcional, não funcional, regras de negócio e UI do MVP.
-6. `Documentos/Documento 03_Escopo de Evolução Acadêmica e Produto (Fases 2 e 3).md` — Escopo futuro (**fora da Fase 1**).
+6. `Documentos/Documento 03_Escopo de Evolução Acadêmica e Produto (Fases 2 e 3).md` — Especificação da **Fase 2 (TCC II — Ativa)** e da **Fase 3 (Negócio — Stand By)**.
 7. `Documentos/Documento 04_Arquitetura de Software e Estrutura de Repositório.md` — Topologia de pastas e padrões arquiteturais.
 8. `Documentos/Documento 05_Modelagem de Dados e Integrações (Prisma & PostgreSQL).md` — Modelagem relacional, FSRS, LGPD e índices.
 9. `Documentos/Documento 06_Gems, Prompts e Material de Referência.md` — Personas/Gems, biblioteca de prompts e referências ABNT.
@@ -38,7 +38,7 @@ Este documento conecta a documentação técnica versionada no repositório (`d:
 
 ## 2. Matriz Oficial de Escopo por Fase
 
-### Fase 1 / TCC 1 — **ESCOPO ATIVO (MVP)**
+### Fase 1 / TCC 1 — **CONCLUÍDA (BASE ESTÁVEL DO MVP)**
 | Código | Descrição | Fonte |
 | :--- | :--- | :--- |
 | **RF01** | Delegação de Identidade (Supabase Auth + validação JWT no NestJS) | `Levantamento de Requisitos.docx` / `Doc 02` |
@@ -53,10 +53,13 @@ Este documento conecta a documentação técnica versionada no repositório (`d:
 | **RN01–03, RN05–08** | Limites diários e priorização (`RN01`), Modal de reset de progresso (`RN02`), Fase de aprendizado/reenfileiramento intradiário máx. 3x (`RN03` / `Tese.docx`), Query backend do Modo Chaos (`RN05`), Rollover `04:00 AM` local (`RN06`), Leech Protection `SUSPENDED` após 8 lapsos (`RN07`), Flag de fadiga `isFatiguedReview` (`RN08`) | `Levantamento de Requisitos.docx` / `Doc 02` / `Tese.docx` |
 | **UI01–UI05** | Flexbox estrito sem CSS Grid (`UI01`), Ancoragem estática superior clara (`UI02`), Fluxo mínimo na revisão (`UI03`), Atalhos de teclado Espaço/Enter + 1–4 (`UI04`), Curadoria visual / preview AST (`UI05`) | `Levantamento de Requisitos.docx` / `Doc 02` |
 
-### Fase 2 / TCC 2 — **STAND BY (Não implementar na Fase 1 salvo pedido explícito)**
-- **RF06** (Dashboard de Estatísticas/gráficos), **RF09** (Interface do Modo Chaos), **RF11** (Upload e Renderização Multimídia), **RF12** (Importação CSV), **RNF07** (PWA Offline / IndexedDB), **RN04** (Envio de Notificações / Cron Job `@nestjs/schedule` — movida da Fase 1 para Fase 2 em 23/11/2026), **RN09** (Modulação de cartões novos por fadiga), **RN10** (Dias de consolidação), **RN11** (Multiplicador de consistência), **RN12** (Janela de Foco), **UI06** (Microcopy afetivo dinâmico).
+### Fase 2 / TCC 2 — **ESCOPO ATIVO (ABERTO EM 12/12/2026)**
+- **Sprint 1 (Em andamento):** **RF09** (Interface e fluxo completo do Modo Chaos, visível também no mobile com contagem), **RN09** (Modulação de cartões novos por fadiga no dia anterior: `isFatiguedReview = true` ou ≥ 40% de erro `rating = 1` em ≥ 10 revisões) e **RN10** (Dia de Consolidação rígido sistêmico: Domingo `[0]`).
+- **Sprint 2 (Planejado):** **RF06** (Dashboard de Estatísticas/gráficos), **RN11** (Multiplicador de consistência), **RN12** (Janela de Foco) e **UI06** (Microcopy afetivo dinâmico).
+- **Sprint 3 (Planejado):** **RF11** (Upload e Renderização Multimídia) e **RF12** (Importação CSV em blocos de 50).
+- **Sprint 4 (Planejado):** **RNF07** (PWA Offline / IndexedDB com sync append-only idempotente) e **RN04** (Notificações Web Push VAPID + `@nestjs/schedule`, movida da Fase 1 para Fase 2 em 23/11/2026).
 
-### Fase 3 / Negócio — **STAND BY (Não implementar na Fase 1 salvo pedido explícito)**
+### Fase 3 / Negócio — **STAND BY (Não implementar sem comando explícito do usuário)**
 - **RF07** (Mensageria WhatsApp/Telegram), **RF08** (Marketplace e pagamentos), **RF13 / UC16** (Geração de flashcards com IA — código prototipado e mantido comentado em Stand By), **RF14** (Portabilidade direcionada com DRM), **RF17** (Biometria IoT), **RNF09** (Proteção DRM anti-clonagem), **RN13** (Rendimentos decrescentes anti-cramming).
 
 ---
@@ -74,10 +77,11 @@ Este documento conecta a documentação técnica versionada no repositório (`d:
 
 ---
 
-## 4. Base de Preparação e Decisões Registradas para o TCC II (07/12/2026)
+## 4. Base de Preparação, Abertura Formal e Decisões do TCC II (12/12/2026)
 
-> *(Nota de governança: a implementação funcional da Fase 2 / TCC II permanece em **Stand By** até abertura formal pelo usuário.)*
+> *(Governança atualizada em 12/12/2026: **Fase 2 / TCC II oficialmente aberta** para execução por Sprints; **Fase 3 / Negócio permanece em Stand By**.)*
 
-1. **Engenharia, DX, Seed e E2E Automatizado:** concluídos orquestrador na raiz (`npm run check`, `npm run dev`, `npm run test:front:cov`), alinhamento estrito de lint/formatação (`no-explicit-any: error` também no backend, `eslint-config-prettier`, Prettier dual-quote), Husky + `lint-staged`, CI no GitHub Actions em `@v5` (Node 24, 0 warnings), gerador determinístico de massa de dados FSRS-6 (`api-srs-backend/prisma/seed.ts`, 75 dias) e suíte E2E Playwright no Chromium (`5/5` testes + job paralelo `e2e` no CI).
+1. **Engenharia, DX, Cobertura, Seed e E2E Automatizado:** concluídos orquestrador na raiz (`npm run check`, `npm run dev`, `npm run test:front:cov`), alinhamento estrito de lint/formatação (`no-explicit-any: error` também no backend, `eslint-config-prettier`, Prettier dual-quote), Husky + `lint-staged`, CI no GitHub Actions em `@v5` (Node 24, 0 warnings), cobertura Vitest filtrada em `80,11%` Stmts / `83,57%` Lines (`59` testes + `1 todo`), refetch seletivo no Apollo Client v4 sem warnings, gerador determinístico FSRS-6 (`api-srs-backend/prisma/seed.ts`, 75 dias) e suíte E2E Playwright no Chromium (`5/5` testes + job paralelo `e2e` no CI).
 2. **Estratégia de Validação no TCC II (sem estudo piloto online):** decidido não conduzir estudo piloto online com voluntários reais em produção; a validação utilizará a massa determinística do `prisma/seed.ts` e as suítes automatizadas (Jest, Vitest e Playwright), devendo a redação da Seção 5.2 de `Tese.docx` ser ajustada quando iniciar a escrita do TCC II.
-3. **Notificações (`RN04`) e Stack TypeScript:** definido **Web Push (VAPID)** sobre o Service Worker do PWA (`RNF07`) como canal oficial para `RN04` (dispensando e-mail/SMTP) e mantido temporariamente o pareamento TypeScript `5.9.3` (backend) / `6.0.3` (frontend).
+3. **Parâmetros fechados do Sprint 1 (`RF09` / `RN09` / `RN10`):** Modo Chaos visível também no mobile com badge de contagem; `RN09` ativa quando o dia lógico anterior apresentar ≥ 1 log com `isFatiguedReview = true` ou taxa de erro (`rating = 1`) ≥ 40% com mínimo de 10 revisões; `RN10` fixa **Domingo (`[0]`)** sistemicamente em `domain.constants.ts` (sem migration).
+4. **Notificações (`RN04`) e Stack TypeScript:** definido **Web Push (VAPID)** sobre o Service Worker do PWA (`RNF07`) como canal oficial para `RN04` (dispensando e-mail/SMTP) e mantido temporariamente o pareamento TypeScript `5.9.3` (backend) / `6.0.3` (frontend).

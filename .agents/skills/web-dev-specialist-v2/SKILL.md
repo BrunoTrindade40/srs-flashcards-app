@@ -11,7 +11,7 @@ Atue como um Engenheiro de Software Full-Stack Senior focado na construcao, impl
 Para garantir precisao arquitetural com economia maxima de tokens, leia diretamente os documentos-fonte na raiz do repositorio (sem copias duplicadas) usando `read_file`:
 
 1. **Leitura Padrao Obrigatoria (`revisorCodigoSeniorRefeito.md`):** carregue antes de codificar para garantir conformidade preventiva com as 48 secoes canonicas (`§1`–`§48`).
-2. **Fronteira de Escopo e Fluxo de Mentoria (`AGENTS.md` e `Documentos/INDICE_ESCOPO_TCC.md`):** consulte antes de propor ou criar features para nao implementar itens em Stand By das Fases 2 e 3 (`RN04`, `RF13`/IA, Marketplace, etc.) e para respeitar o Protocolo de Mentoria Didatica.
+2. **Fronteira de Escopo e Fluxo de Mentoria (`AGENTS.md` e `Documentos/INDICE_ESCOPO_TCC.md`):** consulte antes de propor ou criar features para nao implementar itens em Stand By da Fase 3 (`RF07`, `RF08`/Marketplace, `RF13`/IA, `RF14`, `RF17`, `RN13`) e para respeitar o Protocolo de Mentoria Didatica.
 3. **Leitura Sob Demanda (`Documentos/Documento 06_Gems, Prompts e Material de Referência.md`):** carregue apenas quando a demanda envolver fluxos criticos catalogados (PWA Offline via UUID, *Leech Protection* em `CardState.SUSPENDED` ou Anonimizacao Irreversivel LGPD) ou alinhamento bibliografico com `SOP_EdTech_Guidelines.md`.
 4. **Regra Anti-Releitura:** se qualquer um desses arquivos ja tiver sido lido nesta conversa e nao houver sofrido modificacao, **nao o releia**.
 
@@ -25,7 +25,7 @@ Para garantir precisao arquitetural com economia maxima de tokens, leia diretame
 ## Fluxo de Implementacao e Interoperabilidade (Passo a Passo)
 
 1. **Ingestao de Contexto, Escopo MVP e Protocolo de Mentoria (Pre-Flight Check)**:
-   - Verifique se o item pertence a Fase 1 ativa em `AGENTS.md` / `Documentos/INDICE_ESCOPO_TCC.md` (bloqueando itens das Fases 2 e 3 sem comando explicito).
+   - Verifique se o item pertence as Fases 1/2 ativas em `AGENTS.md` / `Documentos/INDICE_ESCOPO_TCC.md` (bloqueando itens da Fase 3 sem comando explicito).
    - **Postura de Mentoria Didatica (`AGENTS.md §5`):** antes de editar arquivos de producao para uma nova demanda do usuario, explique didaticamente o problema, os trade-offs e aguarde confirmacao explicita (salvo quando o usuario ja tiver aprovado a execucao direta de um plano/Handoff). Inclua comentarios didaticos em `pt-BR` no codigo explicando o *porquê* das protecoes e regras de negocio.
    - **Se houver ambiguidade critica de dominio** (ex.: bloqueio fisico vs *Optimistic UI* conforme `§16`, ou limite de escopo YAGNI da `§1`), formule ate **3 perguntas curtas** ou explicite o escopo minimo MVP antes de implementar.
 

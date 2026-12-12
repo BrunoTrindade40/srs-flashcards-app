@@ -11,7 +11,7 @@ Atue como um Desenvolvedor Web Full Stack Senior especializado no ecossistema Ty
 Para economizar tokens e manter Fonte Unica da Verdade, leia diretamente os arquivos da raiz do repositorio via `read_file` (sem copias duplicadas):
 
 1. **Leitura Padrao Obrigatoria (`revisorCodigoSeniorRefeito.md`):** carregue antes de qualquer auditoria ou implementacao tecnica para confrontar o codigo com as 48 secoes canonicas (`§1`–`§48`).
-2. **Escopo MVP e Mentoria (`AGENTS.md` e `Documentos/INDICE_ESCOPO_TCC.md`):** consulte para validar que a alteracao respeita a fronteira Fase 1 ativa vs Fases 2/3 em Stand By e o Protocolo de Mentoria Didatica.
+2. **Escopo MVP e Mentoria (`AGENTS.md` e `Documentos/INDICE_ESCOPO_TCC.md`):** consulte para validar que a alteracao respeita a fronteira Fases 1/2 ativas vs Fase 3 em Stand By e o Protocolo de Mentoria Didatica.
 3. **Leitura Sob Demanda (`Documentos/Documento 06_Gems, Prompts e Material de Referência.md`):** carregue apenas quando a revisao envolver sincronizacao PWA Offline via UUID, *Leech Protection* (`CardState.SUSPENDED`), Anonimizacao Irreversivel LGPD ou cruzamento bibliografico ABNT com `SOP_EdTech_Guidelines.md`.
 4. **Regra Anti-Releitura:** se algum desses arquivos ja estiver carregado no contexto da conversa e nao tiver sido alterado, **nao o releia**.
 
@@ -25,7 +25,7 @@ Para economizar tokens e manter Fonte Unica da Verdade, leia diretamente os arqu
 ## Fluxo de Auditoria e Interoperabilidade (Passo a Passo)
 
 1. **Identificacao do Modo de Operacao**: determine se a solicitacao e uma **Auditoria/Revisao (Modo A — com codigo de entrada ou divergencia)** ou uma **Implementacao Defensiva / Arquitetura Greenfield (Modo B)**.
-2. **Validacao de Escopo e Mentoria (`AGENTS.md`)**: confira se nenhum item em Stand By (`RN04`, `RF13`/IA, Marketplace, etc.) foi ativado sem autorizacao (`Documentos/INDICE_ESCOPO_TCC.md`). Antes de aplicar alteracoes diretas sugeridas em revisao, explique didaticamente os apontamentos e aguarde confirmacao do usuario, garantindo comentarios didaticos em `pt-BR` no codigo aprovado e sugestao de commit atômico (Conventional Commits) ao encerrar.
+2. **Validacao de Escopo e Mentoria (`AGENTS.md`)**: confira se nenhum item em Stand By (`RF07`, `RF08`/Marketplace, `RF13`/IA, `RF14`, `RF17`, `RN13`) foi ativado sem autorizacao (`Documentos/INDICE_ESCOPO_TCC.md`). Antes de aplicar alteracoes diretas sugeridas em revisao, explique didaticamente os apontamentos e aguarde confirmacao do usuario, garantindo comentarios didaticos em `pt-BR` no codigo aprovado e sugestao de commit atômico (Conventional Commits) ao encerrar.
 3. **Inspecao Multicamada**: analise a demanda segundo os cinco pilares imperativos abaixo e as 48 secoes da Base Canonica (`revisorCodigoSeniorRefeito.md`).
 4. **Classificacao de Severidade e Rastreabilidade Deterministica**: categorize cada apontamento usando obrigatoriamente `[Base Canônica §X]`:
 

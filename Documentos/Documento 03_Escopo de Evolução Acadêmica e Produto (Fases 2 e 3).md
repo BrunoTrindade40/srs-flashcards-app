@@ -2,31 +2,31 @@
 # Documento: Escopo de Evolução Acadêmica e Produto (Fases 2 e 3)
 Área: Planejamento de Escala e Evolução do Produto
 Data de geração: 2026-09-16
-Última revisão: 2026-11-27
-Status: Consolidado (Stand By — Fases 2 e 3)
+Última revisão: 2026-12-12
+Status: Fase 2 (TCC II) Ativa · Fase 3 (Negócio) em Stand By
 Fontes utilizadas: Levantamento de Requisitos, Documento 02_Especificação do MVP
 ---
 
-## 1. Fase 2 (TCC 2) - Telemetria, Retenção e Operação PWA
+## 1. Fase 2 (TCC 2 — ATIVA) - Telemetria, Retenção e Operação PWA
 
 ### Requisitos Funcionais e Não Funcionais
 
 - **RF06 - Dashboard de Estatísticas:** Entrega de painéis gamificados atestando dias seguidos de consistência e carga futura de revisão. _(Status Fundação: Backend já projeta `currentStreak` e `longestStreak` via `submitReview` em `study.service.ts`; interface do dashboard pendente na Fase 2)._
-- **RF09 - Modo Chaos:** Botão em interface que executa as views globais agrupadas em rotinas estocásticas em massa. _(Status Fundação: Backend implementado, cálculo de `chaosTz` e `RolloverService.getStudyDayBounds` operacionais no `study.service.ts`; interface e roteamento pendentes na Fase 2)._
+- **RF09 - Modo Chaos:** Botão em interface (visível em desktop e mobile, com badge de contagem) que executa as views globais agrupadas em rotinas estocásticas em massa. _(Sprint 1 da Fase 2: Backend com `chaosStudyQueue`, `RolloverService` e `studyMode = 'CHAOS'` em `ReviewLog`; rota imersiva `/study/chaos` reutilizando o motor de estudo no frontend)._
 - **RF11 - Suporte a Upload e Renderização Multimídia:** Associa URLs seguras providas por object storage dentro do render do flashcard, protegendo payloads e processamentos transacionais.
 - **RF12 - Importação de Dados:** Motor de importação .csv contendo bypass curatorial ou fracionamento paginado de blocos (50).
 - **RNF07 - Arquitetura PWA e Sincronização Offline:** Acionamento de Service Workers com caches via IndexedDB para permitir a fila desvinculada de banda. A sincronização opera por rota append-only idempotente: cada `ReviewLog` carrega um UUID único gerado no cliente e o backend processa o lote via `createMany` + `skipDuplicates`. O campo `version` (Int, default 1) permanece exclusivamente como controle de ordenação de eventos, sem atuar na resolução de conflitos; não há versionamento no `CardFSRSData`, reflexo derivado dos logs.
 
 ### Regras de Negócio e Interface
 
-- **RN04 - Envio de Notificações:** Rotinas de agendador (`@nestjs/schedule` / cron jobs) para identificar usuários com revisões pendentes no dia e disparar notificações em horários de alta probabilidade de abertura, alinhadas ao Modelo Comportamental de Fogg. _(Realocada da Fase 1 para a Fase 2; pacote `@nestjs/schedule` já presente no backend como fundação)._
-- **RN09 - Modulação de Cartões Novos:** Suspensão automática de novas aquisições de decks perante a deteção de um estado de fadiga e erro sistemático no período pregresso.
-- **RN10 - Dias de Consolidação:** Aferição rígida no calendário suspendendo entregas para promover saneamento de fluxos volumosos em atraso.
+- **RN04 - Envio de Notificações:** Rotinas de agendador (`@nestjs/schedule` / cron jobs) para identificar usuários com revisões pendentes no dia e disparar notificações via **Web Push (VAPID)** sobre o Service Worker do PWA (`RNF07`) em horários de alta probabilidade de abertura, alinhadas ao Modelo Comportamental de Fogg (sem servidor de e-mail/SMTP). _(Sprint 4 da Fase 2; pacote `@nestjs/schedule` já presente no backend como fundação)._
+- **RN09 - Modulação de Cartões Novos:** Suspensão automática de novas aquisições (`effectiveNewCardLimit = 0`) quando o dia lógico anterior registrar **ao menos 1 revisão com `isFatiguedReview = true`** (`RN08`) **ou** **taxa de erro (`rating = 1`) ≥ 40% em pelo menos 10 revisões**, aplicada de forma unificada (SSOT) na fila diária e em `dueCardsCount`. _(Sprint 1 da Fase 2)._
+- **RN10 - Dias de Consolidação:** Aferição rígida sistêmica no calendário lógico (`RolloverService`) fixando **Domingo (`[0]`)** para saneamento exclusivo de revisões atrasadas e agendadas (`effectiveNewCardLimit = 0`, sem migration de banco), estancando a progressão geométrica da curva de carga. _(Sprint 1 da Fase 2)._
 - **RN11 - Multiplicador de Consistência (Streak):** Aplica gatilhos comportamentais contrários ao método de Cramming.
 - **RN12 - Ancoragem Temporal de Estudo:** Cria mapeamento temporal de acerto diário otimizando bonificações de aderência à janela comportamental ("Janela de Foco").
 - **UI06 - Microcopy Afetivo Dinâmico:** Sublinha o progresso adaptando blocos de texto a partir de percentuais base (validação positiva versus humor de limite da sobrecarga).
 
-## 2. Fase 3 (Negócio) - Ecossistema, IA, Portabilidade e Portões Pagos
+## 2. Fase 3 (Negócio — STAND BY) - Ecossistema, IA, Portabilidade e Portões Pagos
 
 ### Requisitos Funcionais e Não Funcionais
 

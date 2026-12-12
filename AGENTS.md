@@ -12,10 +12,13 @@
 
 Antes de propor, planejar ou implementar qualquer alteração neste repositório, respeite rigorosamente o escopo e a hierarquia documental abaixo:
 
-## 1. Fronteira de Escopo (Fase 1 Ativa vs. Stand By)
-- **Escopo ativo atual:** exclusivamente **Fase 1 (MVP / TCC I)** — `RF01`–`RF05`, `RF10`, `RF15`, `RF16`; `RNF01`–`RNF06`, `RNF08`; `RN01`–`RN03`, `RN05`–`RN08`; `UI01`–`UI05`.
-- **Fora do escopo (Stand By):** funcionalidades das **Fases 2 (TCC II)** e **3 (Negócio)** — incluindo Notificações / Cron Job `@nestjs/schedule` (`RN04`, movida para Fase 2), Geração de Flashcards com IA (`RF13`/`UC16`, mantida comentada em Stand By), Marketplace (`RF08`/`RNF09`), Dashboard de Estatísticas (`RF06`), UI do Modo Chaos (`RF09`), Upload Multimídia (`RF11`), Importação CSV (`RF12`), PWA Offline (`RNF07`), Mensageria (`RF07`), Portabilidade DRM (`RF14`) e Biometria (`RF17`). **Não implemente nem reative itens das Fases 2 e 3 sem comando explícito do usuário.**
-- **Decisões registradas para o TCC II (ainda em Stand By até abertura formal):**
+## 1. Fronteira de Escopo (Fase 1 Estável · Fase 2 Ativa · Fase 3 em Stand By)
+- **Base concluída e estável — Fase 1 (MVP / TCC I):** `RF01`–`RF05`, `RF10`, `RF15`, `RF16`; `RNF01`–`RNF06`, `RNF08`; `RN01`–`RN03`, `RN05`–`RN08`; `UI01`–`UI05` (entregue e validada com `npm run check`, cobertura Vitest `~80%` e Playwright E2E).
+- **Escopo ativo atual — Fase 2 (TCC II, aberta em 12/12/2026):** `RF06`, `RF09`, `RF11`, `RF12`; `RNF07`; `RN04`, `RN09`–`RN12`; `UI06`, executada incrementalmente por Sprints:
+  - **Sprint 1 (em foco):** `RF09` (UI/fluxo completo do Modo Chaos, visível também no mobile com contagem) + `RN09` (modulação por fadiga: ≥ 1 `isFatiguedReview = true` ontem OU taxa de erro `rating = 1` ≥ 40% em ≥ 10 revisões ontem) + `RN10` (Dia de Consolidação rígido sistêmico: Domingo `[0]`).
+  - **Sprints seguintes:** Sprint 2 (`RF06`, `RN11`, `RN12`, `UI06`), Sprint 3 (`RF11`, `RF12`) e Sprint 4 (`RNF07`, `RN04`).
+- **Fora do escopo (Stand By — Fase 3 / Negócio):** Mensageria WhatsApp/Telegram (`RF07`), Marketplace (`RF08`/`RNF09`), Geração de Flashcards com IA (`RF13`/`UC16`, mantida comentada em Stand By), Portabilidade DRM (`RF14`), Biometria IoT (`RF17`) e Rendimentos Decrescentes (`RN13`). **Não implemente nem reative itens da Fase 3 sem comando explícito do usuário.**
+- **Decisões oficiais do TCC II (Fase 2):**
   - **Base de preparação concluída (07/12/2026):** TCC I (Fase 1) entregue e trilha de DX/CI (`npm run check`), Seed determinístico FSRS-6 (`prisma/seed.ts`, 75 dias) e suítes E2E no navegador (Playwright) prontos.
   - **Sem estudo piloto online com voluntários reais:** validação do TCC II será conduzida localmente/em ambiente controlado usando o seed determinístico + suítes automatizadas (Jest/Vitest/Playwright), dispensando deploy multi-tenant, Sentry ou segundo projeto Supabase (lembrar de ajustar a Seção 5.2 de `Tese.docx` na redação do TCC II).
   - **Canal oficial para `RN04`:** **Web Push (VAPID)** sobre o Service Worker do PWA (`RNF07`), sem servidor de e-mail/SMTP.
