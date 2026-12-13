@@ -2,6 +2,32 @@
 # THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
 # ------------------------------------------------------
 
+"""
+Política diária SSOT de carga cognitiva (RN09, RN10 e contagem do Modo Chaos RF09).
+"""
+type DailyStudyPolicy {
+  baseNewCardLimit: Int!
+  effectiveNewCardLimit: Int!
+  newCardsSuspended: Boolean!
+  isConsolidationDay: Boolean!
+  fatiguedYesterday: Boolean!
+  yesterdayReviewCount: Int!
+  yesterdayFatiguedCount: Int!
+  yesterdayErrorRatePercent: Int!
+  suspensionReason: NewCardsSuspensionReason!
+  chaosDueCount: Int!
+}
+
+"""
+Motivo ativo para suspensão automática de cartões novos no ciclo diário (RN09 / RN10).
+"""
+enum NewCardsSuspensionReason {
+  NONE
+  FATIGUE
+  CONSOLIDATION_DAY
+  BOTH
+}
+
 type User {
   id: ID!
   email: String!
@@ -109,6 +135,7 @@ type Query {
   myDecks: [Deck!]!
   deck(id: ID!): Deck!
   deckFlashcards(deckId: ID!): [Flashcard!]!
+  dailyStudyPolicy: DailyStudyPolicy!
   dueFlashcards(deckId: ID!): [Flashcard!]!
   chaosStudyQueue(limit: Int = 50): [Flashcard!]!
 }
@@ -125,7 +152,7 @@ type Mutation {
   createFlashcard(data: CreateFlashcardInput!): Flashcard!
   updateFlashcard(data: UpdateFlashcardInput!): Flashcard!
   removeFlashcard(id: ID!): Flashcard!
-  submitReview(flashcardId: ID!, rating: Int!, reviewDurationMs: Int! = 0): ReviewResult!
+  submitReview(flashcardId: ID!, rating: Int!, reviewDurationMs: Int! = 0, studyMode: StudyMode = STANDARD): ReviewResult!
 }
 
 input UpdateUserSettingsInput {
@@ -174,4 +201,12 @@ input UpdateFlashcardInput {
   aiModelSource: String
   id: String!
   resetProgress: Boolean
+}
+
+"""
+Modo de execução da revisão: STANDARD (baralho único) ou CHAOS (intercalado global).
+"""
+enum StudyMode {
+  STANDARD
+  CHAOS
 }

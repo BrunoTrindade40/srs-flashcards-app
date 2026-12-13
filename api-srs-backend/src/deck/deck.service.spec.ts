@@ -1,22 +1,54 @@
 import { CardState } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { RolloverService } from '../common/services/rollover.service';
+import {
+  DailyStudyEvaluation,
+  DailyStudyPolicyService,
+} from '../common/services/daily-study-policy.service';
+import { NewCardsSuspensionReason } from '../study/models/daily-study-policy.model';
 import { DeckService } from './deck.service';
 
-describe('DeckService — Cálculo de dueCardsCount em lote (SSOT / RN01 / RN06 / RN07)', () => {
+const makePolicyEvaluation = (
+  overrides: Partial<DailyStudyEvaluation> = {},
+): DailyStudyEvaluation => {
+  const todayStart = new Date('2026-11-27T07:00:00.000Z');
+  const rolloverThreshold = new Date('2026-11-28T06:59:59.999Z');
+
+  return {
+    baseNewCardLimit: 4,
+    effectiveNewCardLimit: 4,
+    newCardsSuspended: false,
+    isConsolidationDay: false,
+    fatiguedYesterday: false,
+    yesterdayReviewCount: 0,
+    yesterdayFatiguedCount: 0,
+    yesterdayErrorRatePercent: 0,
+    suspensionReason: NewCardsSuspensionReason.NONE,
+    chaosDueCount: 0,
+    maxDailyReviews: 6,
+    timezone: 'America/Sao_Paulo',
+    dailyRolloverTime: '04:00',
+    todayBounds: { start: todayStart, end: rolloverThreshold },
+    yesterdayBounds: {
+      start: new Date('2026-11-26T07:00:00.000Z'),
+      end: new Date('2026-11-27T06:59:59.999Z'),
+    },
+    logicalWeekday: 5,
+    ...overrides,
+  };
+};
+
+describe('DeckService — Cálculo de dueCardsCount em lote (SSOT / RN01 / RN06 / RN07 / RN09 / RN10)', () => {
   const userId = '11111111-1111-4111-8111-111111111111';
   const deckId1 = '22222222-2222-4222-8222-222222222222';
   const deckId2 = '33333333-3333-4333-8333-333333333333';
-  const todayStart = new Date('2026-11-27T07:00:00.000Z');
   const rolloverThreshold = new Date('2026-11-28T06:59:59.999Z');
 
   let mockPrisma: {
     deck: { findMany: jest.Mock; findFirst: jest.Mock; update: jest.Mock };
-    user: { findUnique: jest.Mock };
     reviewLog: { groupBy: jest.Mock };
     flashcard: { groupBy: jest.Mock };
   };
-  let mockRollover: { getStudyDayBounds: jest.Mock };
+  let mockDailyStudyPolicy: { evaluateForUser: jest.Mock };
   let service: DeckService;
 
   beforeEach(() => {
@@ -36,14 +68,6 @@ describe('DeckService — Cálculo de dueCardsCount em lote (SSOT / RN01 / RN06 
         }),
         update: jest.fn(),
       },
-      user: {
-        findUnique: jest.fn().mockResolvedValue({
-          dailyNewCardLimit: 4,
-          maxDailyReviews: 6,
-          timezone: 'America/Sao_Paulo',
-          dailyRolloverTime: '04:00',
-        }),
-      },
       reviewLog: {
         groupBy: jest.fn().mockResolvedValue([]),
       },
@@ -52,16 +76,13 @@ describe('DeckService — Cálculo de dueCardsCount em lote (SSOT / RN01 / RN06 
       },
     };
 
-    mockRollover = {
-      getStudyDayBounds: jest.fn().mockReturnValue({
-        start: todayStart,
-        end: rolloverThreshold,
-      }),
+    mockDailyStudyPolicy = {
+      evaluateForUser: jest.fn().mockResolvedValue(makePolicyEvaluation()),
     };
 
     service = new DeckService(
       mockPrisma as unknown as PrismaService,
-      mockRollover as unknown as RolloverService,
+      mockDailyStudyPolicy as unknown as DailyStudyPolicyService,
     );
   });
 
@@ -152,19 +173,71 @@ describe('DeckService — Cálculo de dueCardsCount em lote (SSOT / RN01 / RN06 
     expect(upToDateDeck.dueCardsCount).toBe(0);
   });
 
-  it('deve repassar timezone e dailyRolloverTime personalizados do usuário ao RolloverService (RN06)', async () => {
-    mockPrisma.user.findUnique.mockResolvedValueOnce({
-      dailyNewCardLimit: 20,
-      maxDailyReviews: 100,
-      timezone: 'Europe/Lisbon',
-      dailyRolloverTime: '03:30',
-    });
+  it('deve consumir a janela temporal personalizada (RN06) da DailyStudyPolicyService', async () => {
+    const customStart = new Date('2026-11-27T03:30:00.000Z');
+    const customEnd = new Date('2026-11-28T03:29:59.999Z');
+
+    mockDailyStudyPolicy.evaluateForUser.mockResolvedValueOnce(
+      makePolicyEvaluation({
+        baseNewCardLimit: 20,
+        effectiveNewCardLimit: 20,
+        maxDailyReviews: 100,
+        timezone: 'Europe/Lisbon',
+        dailyRolloverTime: '03:30',
+        todayBounds: { start: customStart, end: customEnd },
+      }),
+    );
 
     await service.findById(deckId1, userId);
 
-    expect(mockRollover.getStudyDayBounds).toHaveBeenCalledWith(
-      'Europe/Lisbon',
-      '03:30',
+    expect(mockDailyStudyPolicy.evaluateForUser).toHaveBeenCalledWith(userId);
+    const groupByCalls = mockPrisma.flashcard.groupBy.mock.calls as unknown[][];
+    const firstGroupByArgs = groupByCalls[0]?.[0] as {
+      where: { fsrsData: { some: { due: { lte: Date } } } };
+    };
+    expect(firstGroupByArgs.where.fsrsData.some.due.lte).toEqual(customEnd);
+  });
+
+  it('deve zerar cota de novos e excluir CardState.NEW em dueCardsCount quando RN09/RN10 estiverem ativos (Caminho 1)', async () => {
+    mockDailyStudyPolicy.evaluateForUser.mockResolvedValueOnce(
+      makePolicyEvaluation({
+        baseNewCardLimit: 20,
+        effectiveNewCardLimit: 0,
+        newCardsSuspended: true,
+        isConsolidationDay: true,
+        suspensionReason: NewCardsSuspensionReason.CONSOLIDATION_DAY,
+        maxDailyReviews: 100,
+      }),
+    );
+
+    mockPrisma.flashcard.groupBy.mockResolvedValueOnce([
+      { deckId: deckId1, _count: { _all: 3 } },
+    ]);
+
+    const decks = await service.findMyDecks(userId);
+
+    expect(decks[0]?.dueCardsCount).toBe(3);
+    expect(decks[1]?.dueCardsCount).toBe(0);
+
+    // Quando effectiveNewCardLimit = 0, não executa groupBy de cartões inéditos nem de estabilidade zero
+    expect(mockPrisma.reviewLog.groupBy).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.flashcard.groupBy).toHaveBeenCalledTimes(1);
+
+    const groupByCalls = mockPrisma.flashcard.groupBy.mock.calls as unknown[][];
+    const reviewGroupArgs = groupByCalls[0]?.[0] as {
+      where: {
+        fsrsData: {
+          some: { state: { in: CardState[] } };
+        };
+      };
+    };
+    expect(reviewGroupArgs.where.fsrsData.some.state.in).toEqual([
+      CardState.LEARNING,
+      CardState.REVIEW,
+      CardState.RELEARNING,
+    ]);
+    expect(reviewGroupArgs.where.fsrsData.some.state.in).not.toContain(
+      CardState.NEW,
     );
   });
 

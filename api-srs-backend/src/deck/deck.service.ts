@@ -1,13 +1,18 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { CardState, Prisma } from '@prisma/client';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   ANONYMIZED_PAYLOAD,
-  DEFAULT_ROLLOVER_TIME,
-  DEFAULT_TIMEZONE,
   ENROLLMENT_STATUS,
 } from '../common/constants/domain.constants';
-import { RolloverService } from '../common/services/rollover.service';
+import {
+  DailyStudyPolicyService,
+  getEligibleDueStates,
+} from '../common/services/daily-study-policy.service';
 import { CreateDeckInput } from './dto/create-deck.input';
 import { UpdateDeckInput } from './dto/update-deck.input';
 
@@ -15,7 +20,7 @@ import { UpdateDeckInput } from './dto/update-deck.input';
 export class DeckService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly rolloverService: RolloverService,
+    private readonly dailyStudyPolicyService: DailyStudyPolicyService,
   ) {}
 
   async findMyDecks(userId: string) {
@@ -47,7 +52,9 @@ export class DeckService {
       include: {
         _count: {
           select: {
-            flashcards: { where: { frontContent: { not: ANONYMIZED_PAYLOAD } } },
+            flashcards: {
+              where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
+            },
           },
         },
       },
@@ -95,7 +102,9 @@ export class DeckService {
         },
         _count: {
           select: {
-            flashcards: { where: { frontContent: { not: ANONYMIZED_PAYLOAD } } },
+            flashcards: {
+              where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
+            },
           },
         },
       },
@@ -131,7 +140,9 @@ export class DeckService {
       include: {
         _count: {
           select: {
-            flashcards: { where: { frontContent: { not: ANONYMIZED_PAYLOAD } } },
+            flashcards: {
+              where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
+            },
           },
         },
       },
@@ -165,7 +176,9 @@ export class DeckService {
       include: {
         _count: {
           select: {
-            flashcards: { where: { frontContent: { not: ANONYMIZED_PAYLOAD } } },
+            flashcards: {
+              where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
+            },
           },
         },
       },
@@ -199,7 +212,9 @@ export class DeckService {
       include: {
         _count: {
           select: {
-            flashcards: { where: { frontContent: { not: ANONYMIZED_PAYLOAD } } },
+            flashcards: {
+              where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
+            },
           },
         },
       },
@@ -247,8 +262,9 @@ export class DeckService {
   }
 
   /**
-   * Calcula `dueCardsCount` em lote para N baralhos usando apenas 4 queries agregadas em paralelo,
-   * evitando N+1 queries no Dashboard e mantendo consistência estrita com `StudyService.dueFlashcards`.
+   * Calcula `dueCardsCount` em lote para N baralhos usando consultas agregadas em paralelo,
+   * evitando N+1 queries no Dashboard e mantendo consistência estrita com `StudyService.dueFlashcards`
+   * (RN01 / RN06 / RN07 / RN09 / RN10).
    */
   private async computeDueCountsByDeck(
     userId: string,
@@ -259,23 +275,11 @@ export class DeckService {
       return result;
     }
 
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        dailyNewCardLimit: true,
-        maxDailyReviews: true,
-        timezone: true,
-        dailyRolloverTime: true,
-      },
-    });
-
-    const baseNewCardLimit = user?.dailyNewCardLimit ?? 20;
-    const maxDailyReviews = user?.maxDailyReviews ?? 100;
-    const userTz = user?.timezone ?? DEFAULT_TIMEZONE;
-    const userRolloverTime = user?.dailyRolloverTime ?? DEFAULT_ROLLOVER_TIME;
-
-    const { start: todayStart, end: rolloverThreshold } =
-      this.rolloverService.getStudyDayBounds(userTz, userRolloverTime);
+    // SSOT: consome o mesmo cálculo de política diária usado por `StudyService.dueFlashcards`.
+    const policy = await this.dailyStudyPolicyService.evaluateForUser(userId);
+    const { start: todayStart, end: rolloverThreshold } = policy.todayBounds;
+    const eligibleDueStates = getEligibleDueStates(policy.newCardsSuspended);
+    const canIntroduceNewCards = policy.effectiveNewCardLimit > 0;
 
     const [
       distinctCardsReviewedToday,
@@ -287,10 +291,16 @@ export class DeckService {
         by: ['flashcardId'],
         where: { userId, createdAt: { gte: todayStart } },
       }),
-      this.prisma.reviewLog.groupBy({
-        by: ['flashcardId'],
-        where: { userId, createdAt: { gte: todayStart }, stabilityBefore: 0 },
-      }),
+      canIntroduceNewCards
+        ? this.prisma.reviewLog.groupBy({
+            by: ['flashcardId'],
+            where: {
+              userId,
+              createdAt: { gte: todayStart },
+              stabilityBefore: 0,
+            },
+          })
+        : Promise.resolve([]),
       this.prisma.flashcard.groupBy({
         by: ['deckId'],
         where: {
@@ -302,37 +312,34 @@ export class DeckService {
               userId,
               due: { lte: rolloverThreshold },
               state: {
-                in: [
-                  CardState.NEW,
-                  CardState.LEARNING,
-                  CardState.REVIEW,
-                  CardState.RELEARNING,
-                ],
+                in: eligibleDueStates,
               },
             },
           },
         },
         _count: { _all: true },
       }),
-      this.prisma.flashcard.groupBy({
-        by: ['deckId'],
-        where: {
-          deckId: { in: deckIds },
-          frontContent: { not: ANONYMIZED_PAYLOAD },
-          isPublished: true,
-          fsrsData: { none: { userId } },
-        },
-        _count: { _all: true },
-      }),
+      canIntroduceNewCards
+        ? this.prisma.flashcard.groupBy({
+            by: ['deckId'],
+            where: {
+              deckId: { in: deckIds },
+              frontContent: { not: ANONYMIZED_PAYLOAD },
+              isPublished: true,
+              fsrsData: { none: { userId } },
+            },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
     ]);
 
     const remainingTotalQuota = Math.max(
       0,
-      maxDailyReviews - distinctCardsReviewedToday.length,
+      policy.maxDailyReviews - distinctCardsReviewedToday.length,
     );
     const remainingNewQuota = Math.max(
       0,
-      baseNewCardLimit - newCardsIntroducedToday.length,
+      policy.effectiveNewCardLimit - newCardsIntroducedToday.length,
     );
 
     const dueReviewMap = new Map<string, number>();
@@ -382,7 +389,9 @@ export class DeckService {
     }
 
     if (!deck.isPublic && deck.creatorId !== userId) {
-      throw new ForbiddenException('Este baralho é privado e pertence a outro autor.');
+      throw new ForbiddenException(
+        'Este baralho é privado e pertence a outro autor.',
+      );
     }
 
     await this.prisma.enrollment.upsert({
@@ -404,7 +413,7 @@ export class DeckService {
 
   async unenrollFromDeck(deckId: string, userId: string): Promise<boolean> {
     const enrollment = await this.prisma.enrollment.findUnique({
-      where: { userId_deckId: { userId, deckId } }
+      where: { userId_deckId: { userId, deckId } },
     });
 
     if (!enrollment) {

@@ -20,13 +20,20 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   ANONYMIZED_PAYLOAD,
+  CHAOS_QUEUE_LIMITS,
   DEFAULT_ROLLOVER_TIME,
   DEFAULT_TIMEZONE,
 } from '../common/constants/domain.constants';
+import {
+  buildChaosQueueWhere,
+  DailyStudyPolicyService,
+  getEligibleDueStates,
+} from '../common/services/daily-study-policy.service';
 import { RolloverService } from '../common/services/rollover.service';
 import { toCardState, toFsrsState } from './models/card-state.mapper';
-
+import { DailyStudyPolicy } from './models/daily-study-policy.model';
 import { ReviewResult } from './models/review-result.model';
+import { StudyMode } from './models/study-mode.enum';
 
 // Base Canônica §2: Interfaces estruturais eliminam completamente uso de `any`
 interface StreakDataPayload {
@@ -137,17 +144,43 @@ export class StudyService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly rolloverService: RolloverService,
+    private readonly dailyStudyPolicyService: DailyStudyPolicyService,
   ) {}
 
   /**
-   * RF04 + RN01: Construção rigorosa da Fila de Estudos diária (Fase 1 - MVP).
+   * RF09 + RN09 + RN10: Retorna a política diária SSOT de carga cognitiva do estudante,
+   * incluindo o motivo de eventual suspensão de cartões novos e a contagem elegível do Modo Chaos.
+   */
+  async getDailyStudyPolicy(userId: string): Promise<DailyStudyPolicy> {
+    const evaluation = await this.dailyStudyPolicyService.evaluateForUser(
+      userId,
+      { includeChaosCount: true },
+    );
+
+    return {
+      baseNewCardLimit: evaluation.baseNewCardLimit,
+      effectiveNewCardLimit: evaluation.effectiveNewCardLimit,
+      newCardsSuspended: evaluation.newCardsSuspended,
+      isConsolidationDay: evaluation.isConsolidationDay,
+      fatiguedYesterday: evaluation.fatiguedYesterday,
+      yesterdayReviewCount: evaluation.yesterdayReviewCount,
+      yesterdayFatiguedCount: evaluation.yesterdayFatiguedCount,
+      yesterdayErrorRatePercent: evaluation.yesterdayErrorRatePercent,
+      suspensionReason: evaluation.suspensionReason,
+      chaosDueCount: evaluation.chaosDueCount,
+    };
+  }
+
+  /**
+   * RF04 + RN01 + RN09 + RN10: Construção rigorosa da Fila de Estudos diária.
    *
    * Explicação didática da ordem de prioridade (RN01 — Daily Capping):
-   * 1) Descobrimos o intervalo lógico do "dia de estudo" (RN06: das 04:00 de hoje até 03:59:59 de amanhã).
+   * 1) Delegamos a leitura do ciclo lógico (`RN06`) e a avaliação de suspensão (`RN09`/`RN10`)
+   *    ao `DailyStudyPolicyService` (SSOT idêntico ao do `DeckService`).
    * 2) Contamos quantos cartões distintos o aluno já revisou hoje para saber quanto ainda cabe no teto diário (`maxDailyReviews`).
    * 3) Buscamos primeiro os cartões com revisão pendente (`due <= rolloverThreshold`), ordenados do mais atrasado para o mais recente (`due: asc`),
-   *    incluindo obrigatoriamente o estado `REVIEW` (cartões já graduados no FSRS-6) e limitando ao teto restante (`take`).
-   * 4) Apenas se ainda sobrar espaço no teto diário e na cota de cartões novos (`dailyNewCardLimit`), buscamos cartões nunca estudados (`NEW`).
+   *    incluindo `REVIEW` e respeitando o Caminho 1 (exclui `CardState.NEW` quando `newCardsSuspended = true`).
+   * 4) Apenas se ainda sobrar espaço no teto diário e na cota efetiva de novos (`effectiveNewCardLimit`), buscamos cartões inéditos.
    * 5) Por fim, embaralhamos a seleção final (Interleaving) para evitar memorização pela ordem fixa dos cartões.
    */
   async dueFlashcards(
@@ -156,66 +189,58 @@ export class StudyService {
   ): Promise<PrismaFlashcard[]> {
     await this.validateEnrollmentAccess(userId, deckId);
 
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        dailyNewCardLimit: true,
-        maxDailyReviews: true,
-        timezone: true,
-        // RN06: Selecionamos o horário de virada salvo pelo aluno para respeitar sua rotina de sono
-        dailyRolloverTime: true,
-      },
-    });
+    const policy = await this.dailyStudyPolicyService.evaluateForUser(userId);
+    const { start: todayStart, end: rolloverThreshold } = policy.todayBounds;
 
-    const baseNewCardLimit = user?.dailyNewCardLimit ?? 20;
-    const maxDailyReviews = user?.maxDailyReviews ?? 100;
-    const defaultTz = user?.timezone ?? DEFAULT_TIMEZONE;
-    const userRolloverTime = user?.dailyRolloverTime ?? DEFAULT_ROLLOVER_TIME;
-
-    const { start: todayStart, end: rolloverThreshold } =
-      this.rolloverService.getStudyDayBounds(defaultTz, userRolloverTime);
-
-    // Consultamos em paralelo (Promise.all) os contadores de atividade do dia lógico atual
-    // para evitar consultas sequenciais desnecessárias no PostgreSQL.
+    // Consultamos em paralelo (Promise.all) os contadores de atividade do dia lógico atual.
+    // Quando `effectiveNewCardLimit === 0` (RN09/RN10), evitamos o `groupBy` extra de novos.
     const [distinctCardsReviewedToday, newCardsIntroducedToday] =
       await Promise.all([
         this.prisma.reviewLog.groupBy({
           by: ['flashcardId'],
           where: { userId, createdAt: { gte: todayStart } },
         }),
-        this.prisma.reviewLog.groupBy({
-          by: ['flashcardId'],
-          where: { userId, createdAt: { gte: todayStart }, stabilityBefore: 0 },
-        }),
+        policy.effectiveNewCardLimit > 0
+          ? this.prisma.reviewLog.groupBy({
+              by: ['flashcardId'],
+              where: {
+                userId,
+                createdAt: { gte: todayStart },
+                stabilityBefore: 0,
+              },
+            })
+          : Promise.resolve([]),
       ]);
 
     // RN01: Quanto ainda falta para atingir o teto saudável de revisões hoje.
     // Nunca deixamos esse número ficar negativo com Math.max(0, ...).
     const remainingTotalQuota = Math.max(
       0,
-      maxDailyReviews - distinctCardsReviewedToday.length,
+      policy.maxDailyReviews - distinctCardsReviewedToday.length,
     );
 
     if (remainingTotalQuota === 0) {
       return [];
     }
 
-    // 1º e 2º na prioridade (RN01): Atrasados primeiro, depois Agendados para Hoje.
+    // 1º e 2º na prioridade (RN01 + Caminho 1 RN09/RN10): Atrasados primeiro, depois Agendados para Hoje.
+    const eligibleDueStates = getEligibleDueStates(policy.newCardsSuspended);
     const dueReviewCards = await this.fetchDueReviewCards(
       userId,
       deckId,
       rolloverThreshold,
       remainingTotalQuota,
+      eligibleDueStates,
     );
 
-    // 3º na prioridade (RN01): Cartões Novos só entram no espaço que sobrou após as revisões pendentes.
+    // 3º na prioridade (RN01): Cartões Novos só entram no espaço restante e respeitando `effectiveNewCardLimit`.
     const remainingQuotaAfterReviews = Math.max(
       0,
       remainingTotalQuota - dueReviewCards.length,
     );
     const remainingNewQuota = Math.max(
       0,
-      baseNewCardLimit - newCardsIntroducedToday.length,
+      policy.effectiveNewCardLimit - newCardsIntroducedToday.length,
     );
     const allowedNewCards = Math.min(
       remainingQuotaAfterReviews,
@@ -237,6 +262,7 @@ export class StudyService {
     flashcardId: string,
     rating: number,
     reviewDurationMs: number,
+    studyMode: StudyMode = StudyMode.STANDARD,
   ): Promise<ReviewResult> {
     const grade = toFsrsGrade(rating);
 
@@ -320,18 +346,33 @@ export class StudyService {
       gainedXp,
       streakData,
       isFatiguedReview,
+      studyMode,
     );
 
     return { state: effectiveState };
   }
 
   /**
-   * UC10 - Modo Chaos (Interleaving)
+   * RF09 / RN05 (UC10) — Modo Chaos (Interleaving Global)
+   *
+   * Explicação didática:
+   * - Mistura cartões vencidos de todos os baralhos ativos do estudante, mantendo `isPublished: true`,
+   *   excluindo `NEW` (cartões nunca vistos exigem contexto inicial do baralho) e `SUSPENDED` (`RN07`).
+   * - Grampeamos `limit` entre 1 e 100 (`CHAOS_QUEUE_LIMITS`) para prevenir abuso de payload (`RNF04`)
+   *   e reutilizamos `buildChaosQueueWhere` para manter paridade absoluta com `chaosDueCount`.
    */
   async getChaosStudyQueue(
     userId: string,
-    limit: number = 50,
+    limit: number = CHAOS_QUEUE_LIMITS.DEFAULT,
   ): Promise<PrismaFlashcard[]> {
+    const normalizedLimit = Number.isFinite(limit)
+      ? Math.round(limit)
+      : CHAOS_QUEUE_LIMITS.DEFAULT;
+    const safeLimit = Math.max(
+      CHAOS_QUEUE_LIMITS.MIN,
+      Math.min(normalizedLimit, CHAOS_QUEUE_LIMITS.MAX),
+    );
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { timezone: true, dailyRolloverTime: true },
@@ -345,21 +386,10 @@ export class StudyService {
     );
 
     const dueFsrsRecords = await this.prisma.cardFSRSData.findMany({
-      where: {
-        userId: userId,
-        due: { lte: rolloverThreshold },
-        state: { notIn: [CardState.NEW, CardState.SUSPENDED] },
-        flashcard: {
-          frontContent: { not: ANONYMIZED_PAYLOAD },
-          deck: {
-            isArchived: false,
-            enrollments: { some: { userId, status: 'ACTIVE' } },
-          },
-        },
-      },
-      include: { flashcard: true },
+      where: buildChaosQueueWhere(userId, rolloverThreshold),
+      select: { flashcard: true },
       orderBy: { due: 'asc' },
-      take: limit,
+      take: safeLimit,
     });
 
     return shuffleArray(dueFsrsRecords.map((r) => r.flashcard));
@@ -403,9 +433,8 @@ export class StudyService {
    * está dentro do ciclo de estudo atual (`due <= threshold`).
    *
    * Explicação didática:
-   * - Incluímos os 4 estados ativos do motor FSRS-6:
-   *   `NEW` (ex.: cartões resetados via RN02), `LEARNING`, `REVIEW` (graduados) e `RELEARNING`.
-   * - Excluímos `CardState.SUSPENDED` para honrar o Leech Protection (RN07).
+   * - Em dias normais, inclui `[NEW, LEARNING, REVIEW, RELEARNING]`; em dias com suspensão
+   *   (`RN09`/`RN10`), `eligibleStates` exclui `CardState.NEW` (Caminho 1) e sempre exclui `SUSPENDED` (`RN07`).
    * - `orderBy: { due: 'asc' }` garante que cartões atrasados (datas mais antigas)
    *   venham antes dos cartões agendados para hoje, e `take: limit` aplica o teto diário (RN01)
    *   diretamente no PostgreSQL (evitando sobrecarga de memória no NestJS — RNF04).
@@ -416,20 +445,16 @@ export class StudyService {
     deckId: string,
     threshold: Date,
     limit: number,
+    eligibleStates: CardState[],
   ): Promise<PrismaFlashcard[]> {
-    if (limit <= 0) return [];
+    if (limit <= 0 || eligibleStates.length === 0) return [];
 
     const dueFsrsRecords = await this.prisma.cardFSRSData.findMany({
       where: {
         userId,
         due: { lte: threshold },
         state: {
-          in: [
-            CardState.NEW,
-            CardState.LEARNING,
-            CardState.REVIEW,
-            CardState.RELEARNING,
-          ],
+          in: eligibleStates,
         },
         flashcard: {
           deckId,
@@ -509,6 +534,7 @@ export class StudyService {
     gainedXp: number,
     streakData: StreakDataPayload, // Tipagem Estrutural aplicada
     isFatiguedReview: boolean, // Recebimento estrito com tipagem forte
+    studyMode: StudyMode,
   ): Promise<CardState> {
     // Análise de Cartões Parasitas
     const isLeech = nextState.lapses >= this.LEECH_THRESHOLD;
@@ -556,7 +582,7 @@ export class StudyService {
           userId,
           rating,
           reviewDurationMs: durationMs,
-          studyMode: 'STANDARD',
+          studyMode,
           state: prevData
             ? toFsrsState(prevData.state)
             : toFsrsState(CardState.NEW), // ✅ ANTES: CardState.NEW (string) em campo Int

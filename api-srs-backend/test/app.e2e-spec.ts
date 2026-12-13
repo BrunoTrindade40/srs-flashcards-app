@@ -12,7 +12,10 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppModule } from '../src/app.module';
-import { GqlAuthGuard, RequestWithUser } from '../src/auth/guards/gql-auth.guard';
+import {
+  GqlAuthGuard,
+  RequestWithUser,
+} from '../src/auth/guards/gql-auth.guard';
 
 interface GraphQLTestResponse {
   data?: {
@@ -20,6 +23,18 @@ interface GraphQLTestResponse {
       id: string;
       email: string;
       dailyNewCardLimit: number;
+    };
+    dailyStudyPolicy?: {
+      baseNewCardLimit: number;
+      effectiveNewCardLimit: number;
+      newCardsSuspended: boolean;
+      isConsolidationDay: boolean;
+      fatiguedYesterday: boolean;
+      yesterdayReviewCount: number;
+      yesterdayFatiguedCount: number;
+      yesterdayErrorRatePercent: number;
+      suspensionReason: string;
+      chaosDueCount: number;
     };
   } | null;
   errors?: Array<{
@@ -59,6 +74,12 @@ describe('GraphQL API (e2e — RF01 / RNF05 / RN01)', () => {
     user: {
       findUnique: jest.fn().mockResolvedValue(testUser),
       update: jest.fn(),
+    },
+    reviewLog: {
+      groupBy: jest.fn().mockResolvedValue([]),
+    },
+    cardFSRSData: {
+      count: jest.fn().mockResolvedValue(0),
     },
   };
 
@@ -108,11 +129,9 @@ describe('GraphQL API (e2e — RF01 / RNF05 / RN01)', () => {
   });
 
   it('deve bloquear query privada (me) sem token JWT válido (RNF05)', async () => {
-    const response = await request(app.getHttpServer())
-      .post('/graphql')
-      .send({
-        query: '{ me { id email } }',
-      });
+    const response = await request(app.getHttpServer()).post('/graphql').send({
+      query: '{ me { id email } }',
+    });
 
     const body = JSON.parse(response.text) as GraphQLTestResponse;
     expect(body.data).toBeFalsy();
@@ -155,5 +174,52 @@ describe('GraphQL API (e2e — RF01 / RNF05 / RN01)', () => {
     const body = JSON.parse(response.text) as GraphQLTestResponse;
     expect(body.errors?.length).toBeGreaterThan(0);
     expect(mockPrisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('deve retornar a política diária SSOT (dailyStudyPolicy) com modulação RN09 e contagem RF09', async () => {
+    mockPrisma.reviewLog.groupBy.mockResolvedValueOnce([
+      { rating: 3, isFatiguedReview: true, _count: { _all: 2 } },
+      { rating: 3, isFatiguedReview: false, _count: { _all: 6 } },
+    ]);
+    mockPrisma.cardFSRSData.count.mockResolvedValueOnce(7);
+
+    const response = await request(app.getHttpServer())
+      .post('/graphql')
+      .set('Authorization', 'Bearer test-valid-token')
+      .send({
+        query: `
+          {
+            dailyStudyPolicy {
+              baseNewCardLimit
+              effectiveNewCardLimit
+              newCardsSuspended
+              isConsolidationDay
+              fatiguedYesterday
+              yesterdayReviewCount
+              yesterdayFatiguedCount
+              yesterdayErrorRatePercent
+              suspensionReason
+              chaosDueCount
+            }
+          }
+        `,
+      })
+      .expect(200);
+
+    const body = JSON.parse(response.text) as GraphQLTestResponse;
+    expect(body.errors).toBeUndefined();
+    expect(body.data?.dailyStudyPolicy).toMatchObject({
+      baseNewCardLimit: 20,
+      effectiveNewCardLimit: 0,
+      newCardsSuspended: true,
+      fatiguedYesterday: true,
+      yesterdayReviewCount: 8,
+      yesterdayFatiguedCount: 2,
+      yesterdayErrorRatePercent: 0,
+      chaosDueCount: 7,
+    });
+    expect(['FATIGUE', 'BOTH']).toContain(
+      body.data?.dailyStudyPolicy?.suspensionReason,
+    );
   });
 });

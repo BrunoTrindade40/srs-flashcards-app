@@ -7,7 +7,7 @@ export const STUDY_MODE = {
   CHAOS: 'CHAOS',
 } as const;
 
-export type StudyModeType = typeof STUDY_MODE[keyof typeof STUDY_MODE];
+export type StudyModeType = (typeof STUDY_MODE)[keyof typeof STUDY_MODE];
 
 export const DEVICE_TYPE = {
   PWA: 'PWA',
@@ -15,7 +15,7 @@ export const DEVICE_TYPE = {
   WEB: 'WEB',
 } as const;
 
-export type DeviceTypeEnum = typeof DEVICE_TYPE[keyof typeof DEVICE_TYPE];
+export type DeviceTypeEnum = (typeof DEVICE_TYPE)[keyof typeof DEVICE_TYPE];
 
 export const ENROLLMENT_STATUS = {
   ACTIVE: 'ACTIVE',
@@ -77,3 +77,23 @@ export const RATE_LIMIT_MEDIUM = {
   limit: 100,
 } as const;
 
+// SSOT de Dias de Consolidação sistêmicos (RN10 — Fase 2 / Sprint 1):
+// Fixo em Domingo (`0` no padrão dayjs.day()) sem necessidade de migration,
+// reservando 1 dia por semana para saneamento de revisões atrasadas (`effectiveNewCardLimit = 0`).
+export const CONSOLIDATION_WEEKDAYS = [0] as const;
+
+// SSOT de modulação de cartões novos por fadiga cognitiva no dia lógico anterior (RN09 — Fase 2 / Sprint 1):
+// Suspende novos cartões hoje quando ontem houve >= 1 revisão sob fadiga (`isFatiguedReview = true`, RN08)
+// OU taxa de erro (`rating = 1`) >= 40% em amostra mínima de 10 revisões.
+export const FATIGUE_MODULATION = {
+  ERROR_RATE_THRESHOLD: 0.4,
+  MIN_REVIEWS_FOR_ERROR_RATE: 10,
+  ERROR_RATING: 1,
+} as const;
+
+// SSOT de limite defensivo da fila intercalada global do Modo Chaos (RF09 / RN05 / RNF04).
+export const CHAOS_QUEUE_LIMITS = {
+  DEFAULT: 50,
+  MIN: 1,
+  MAX: 100,
+} as const;

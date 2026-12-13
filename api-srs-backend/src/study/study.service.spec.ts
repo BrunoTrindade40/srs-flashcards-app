@@ -1,8 +1,44 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { CardState, Flashcard as PrismaFlashcard } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  DailyStudyEvaluation,
+  DailyStudyPolicyService,
+} from '../common/services/daily-study-policy.service';
 import { RolloverService } from '../common/services/rollover.service';
+import { NewCardsSuspensionReason } from './models/daily-study-policy.model';
+import { StudyMode } from './models/study-mode.enum';
 import { StudyService } from './study.service';
+
+const makePolicyEvaluation = (
+  overrides: Partial<DailyStudyEvaluation> = {},
+): DailyStudyEvaluation => {
+  const todayStart = new Date('2026-11-23T07:00:00.000Z');
+  const rolloverThreshold = new Date('2026-11-24T06:59:59.999Z');
+
+  return {
+    baseNewCardLimit: 20,
+    effectiveNewCardLimit: 20,
+    newCardsSuspended: false,
+    isConsolidationDay: false,
+    fatiguedYesterday: false,
+    yesterdayReviewCount: 0,
+    yesterdayFatiguedCount: 0,
+    yesterdayErrorRatePercent: 0,
+    suspensionReason: NewCardsSuspensionReason.NONE,
+    chaosDueCount: 0,
+    maxDailyReviews: 100,
+    timezone: 'America/Sao_Paulo',
+    dailyRolloverTime: '04:00',
+    todayBounds: { start: todayStart, end: rolloverThreshold },
+    yesterdayBounds: {
+      start: new Date('2026-11-22T07:00:00.000Z'),
+      end: new Date('2026-11-23T06:59:59.999Z'),
+    },
+    logicalWeekday: 1,
+    ...overrides,
+  };
+};
 
 const makeFlashcard = (id: string, deckId: string): PrismaFlashcard => ({
   id,
@@ -27,12 +63,12 @@ describe('StudyService — Fila Diária (RF04 / RN01)', () => {
 
   let mockPrisma: {
     enrollment: { findFirst: jest.Mock };
-    user: { findUnique: jest.Mock };
     reviewLog: { groupBy: jest.Mock };
     cardFSRSData: { findMany: jest.Mock };
     flashcard: { findMany: jest.Mock };
   };
   let mockRollover: { getStudyDayBounds: jest.Mock };
+  let mockDailyStudyPolicy: { evaluateForUser: jest.Mock };
   let service: StudyService;
 
   beforeEach(() => {
@@ -41,14 +77,6 @@ describe('StudyService — Fila Diária (RF04 / RN01)', () => {
     mockPrisma = {
       enrollment: {
         findFirst: jest.fn().mockResolvedValue({ id: 'enr-1' }),
-      },
-      user: {
-        findUnique: jest.fn().mockResolvedValue({
-          dailyNewCardLimit: 20,
-          maxDailyReviews: 100,
-          timezone: 'America/Sao_Paulo',
-          dailyRolloverTime: '04:00',
-        }),
       },
       reviewLog: {
         groupBy: jest.fn().mockResolvedValue([]),
@@ -68,9 +96,14 @@ describe('StudyService — Fila Diária (RF04 / RN01)', () => {
       }),
     };
 
+    mockDailyStudyPolicy = {
+      evaluateForUser: jest.fn().mockResolvedValue(makePolicyEvaluation()),
+    };
+
     service = new StudyService(
       mockPrisma as unknown as PrismaService,
       mockRollover as unknown as RolloverService,
+      mockDailyStudyPolicy as unknown as DailyStudyPolicyService,
     );
   });
 
@@ -112,11 +145,13 @@ describe('StudyService — Fila Diária (RF04 / RN01)', () => {
   });
 
   it('deve respeitar o teto diário (RN01) e bloquear novos cartões quando revisões pendentes já preencherem a cota', async () => {
-    mockPrisma.user.findUnique.mockResolvedValueOnce({
-      dailyNewCardLimit: 5,
-      maxDailyReviews: 2,
-      timezone: 'America/Sao_Paulo',
-    });
+    mockDailyStudyPolicy.evaluateForUser.mockResolvedValueOnce(
+      makePolicyEvaluation({
+        baseNewCardLimit: 5,
+        effectiveNewCardLimit: 5,
+        maxDailyReviews: 2,
+      }),
+    );
 
     mockPrisma.cardFSRSData.findMany.mockResolvedValueOnce([
       { flashcard: makeFlashcard('overdue-1', deckId) },
@@ -131,11 +166,13 @@ describe('StudyService — Fila Diária (RF04 / RN01)', () => {
   });
 
   it('deve descontar revisões já feitas hoje do limite restante e liberar apenas o saldo para novos cartões', async () => {
-    mockPrisma.user.findUnique.mockResolvedValueOnce({
-      dailyNewCardLimit: 10,
-      maxDailyReviews: 10,
-      timezone: 'America/Sao_Paulo',
-    });
+    mockDailyStudyPolicy.evaluateForUser.mockResolvedValueOnce(
+      makePolicyEvaluation({
+        baseNewCardLimit: 10,
+        effectiveNewCardLimit: 10,
+        maxDailyReviews: 10,
+      }),
+    );
 
     // 1ª chamada groupBy: 6 cartões distintos já revisados hoje -> saldo total = 4
     // 2ª chamada groupBy: 2 novos já introduzidos hoje -> saldo de novos = 8
@@ -175,11 +212,13 @@ describe('StudyService — Fila Diária (RF04 / RN01)', () => {
   });
 
   it('deve retornar fila vazia imediatamente se o teto diário já foi atingido hoje', async () => {
-    mockPrisma.user.findUnique.mockResolvedValueOnce({
-      dailyNewCardLimit: 5,
-      maxDailyReviews: 2,
-      timezone: 'America/Sao_Paulo',
-    });
+    mockDailyStudyPolicy.evaluateForUser.mockResolvedValueOnce(
+      makePolicyEvaluation({
+        baseNewCardLimit: 5,
+        effectiveNewCardLimit: 5,
+        maxDailyReviews: 2,
+      }),
+    );
 
     mockPrisma.reviewLog.groupBy
       .mockResolvedValueOnce([{ flashcardId: 'c1' }, { flashcardId: 'c2' }])
@@ -192,20 +231,105 @@ describe('StudyService — Fila Diária (RF04 / RN01)', () => {
     expect(mockPrisma.flashcard.findMany).not.toHaveBeenCalled();
   });
 
-  it('deve repassar o fuso horário e o dailyRolloverTime personalizados do usuário ao RolloverService (RN06)', async () => {
-    mockPrisma.user.findUnique.mockResolvedValueOnce({
-      dailyNewCardLimit: 10,
-      maxDailyReviews: 50,
-      timezone: 'Europe/Lisbon',
-      dailyRolloverTime: '03:30',
-    });
+  it('deve consumir a janela temporal personalizada (RN06) da DailyStudyPolicyService em dueFlashcards', async () => {
+    const customStart = new Date('2026-11-23T03:30:00.000Z');
+    const customEnd = new Date('2026-11-24T03:29:59.999Z');
+
+    mockDailyStudyPolicy.evaluateForUser.mockResolvedValueOnce(
+      makePolicyEvaluation({
+        baseNewCardLimit: 10,
+        effectiveNewCardLimit: 10,
+        maxDailyReviews: 50,
+        timezone: 'Europe/Lisbon',
+        dailyRolloverTime: '03:30',
+        todayBounds: { start: customStart, end: customEnd },
+      }),
+    );
 
     await service.dueFlashcards(userId, deckId);
 
-    expect(mockRollover.getStudyDayBounds).toHaveBeenCalledWith(
-      'Europe/Lisbon',
-      '03:30',
+    expect(mockDailyStudyPolicy.evaluateForUser).toHaveBeenCalledWith(userId);
+    const groupByCalls = mockPrisma.reviewLog.groupBy.mock.calls as unknown[][];
+    const firstGroupByArgs = groupByCalls[0]?.[0] as {
+      where: { createdAt: { gte: Date } };
+    };
+    expect(firstGroupByArgs.where.createdAt.gte).toEqual(customStart);
+
+    const findManyCalls = mockPrisma.cardFSRSData.findMany.mock
+      .calls as unknown[][];
+    const findManyArgs = findManyCalls[0]?.[0] as {
+      where: { due: { lte: Date } };
+    };
+    expect(findManyArgs.where.due.lte).toEqual(customEnd);
+  });
+
+  it('deve suspender novos e excluir CardState.NEW da fila quando RN09/RN10 estiverem ativos (Caminho 1)', async () => {
+    mockDailyStudyPolicy.evaluateForUser.mockResolvedValueOnce(
+      makePolicyEvaluation({
+        baseNewCardLimit: 20,
+        effectiveNewCardLimit: 0,
+        newCardsSuspended: true,
+        isConsolidationDay: true,
+        suspensionReason: NewCardsSuspensionReason.CONSOLIDATION_DAY,
+      }),
     );
+
+    const reviewCard = makeFlashcard('due-review-only', deckId);
+    mockPrisma.cardFSRSData.findMany.mockResolvedValueOnce([
+      { flashcard: reviewCard },
+    ]);
+
+    const queue = await service.dueFlashcards(userId, deckId);
+
+    expect(queue).toEqual([reviewCard]);
+    // Com effectiveNewCardLimit = 0, não consulta cartões inéditos nem o groupBy de novos introduzidos hoje
+    expect(mockPrisma.reviewLog.groupBy).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.flashcard.findMany).not.toHaveBeenCalled();
+
+    const calls = mockPrisma.cardFSRSData.findMany.mock.calls as unknown[][];
+    const queryArgs = calls[0]?.[0] as {
+      where: { state: { in: CardState[] } };
+    };
+    expect(queryArgs.where.state.in).toEqual([
+      CardState.LEARNING,
+      CardState.REVIEW,
+      CardState.RELEARNING,
+    ]);
+    expect(queryArgs.where.state.in).not.toContain(CardState.NEW);
+    expect(queryArgs.where.state.in).not.toContain(CardState.SUSPENDED);
+  });
+
+  it('deve delegar getDailyStudyPolicy com includeChaosCount=true e retornar o contrato GraphQL completo', async () => {
+    mockDailyStudyPolicy.evaluateForUser.mockResolvedValueOnce(
+      makePolicyEvaluation({
+        effectiveNewCardLimit: 0,
+        newCardsSuspended: true,
+        fatiguedYesterday: true,
+        yesterdayReviewCount: 15,
+        yesterdayFatiguedCount: 2,
+        yesterdayErrorRatePercent: 27,
+        suspensionReason: NewCardsSuspensionReason.FATIGUE,
+        chaosDueCount: 11,
+      }),
+    );
+
+    const policy = await service.getDailyStudyPolicy(userId);
+
+    expect(mockDailyStudyPolicy.evaluateForUser).toHaveBeenCalledWith(userId, {
+      includeChaosCount: true,
+    });
+    expect(policy).toEqual({
+      baseNewCardLimit: 20,
+      effectiveNewCardLimit: 0,
+      newCardsSuspended: true,
+      isConsolidationDay: false,
+      fatiguedYesterday: true,
+      yesterdayReviewCount: 15,
+      yesterdayFatiguedCount: 2,
+      yesterdayErrorRatePercent: 27,
+      suspensionReason: NewCardsSuspensionReason.FATIGUE,
+      chaosDueCount: 11,
+    });
   });
 });
 
@@ -221,6 +345,7 @@ describe('StudyService — Leech Protection (RN07) em submitReview', () => {
     $transaction: jest.Mock;
   };
   let mockRollover: { getStudyDayBounds: jest.Mock };
+  let mockDailyStudyPolicy: { evaluateForUser: jest.Mock };
   let service: StudyService;
 
   beforeEach(() => {
@@ -260,9 +385,14 @@ describe('StudyService — Leech Protection (RN07) em submitReview', () => {
       }),
     };
 
+    mockDailyStudyPolicy = {
+      evaluateForUser: jest.fn().mockResolvedValue(makePolicyEvaluation()),
+    };
+
     service = new StudyService(
       mockPrisma as unknown as PrismaService,
       mockRollover as unknown as RolloverService,
+      mockDailyStudyPolicy as unknown as DailyStudyPolicyService,
     );
   });
 
@@ -285,9 +415,9 @@ describe('StudyService — Leech Protection (RN07) em submitReview', () => {
       updatedAt: new Date(),
     });
 
-    await expect(service.submitReview(userId, flashcardId, 1, 2500)).rejects.toThrow(
-      BadRequestException,
-    );
+    await expect(
+      service.submitReview(userId, flashcardId, 1, 2500),
+    ).rejects.toThrow(BadRequestException);
 
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
     expect(mockPrisma.cardFSRSData.upsert).not.toHaveBeenCalled();
@@ -333,9 +463,7 @@ describe('StudyService — Leech Protection (RN07) em submitReview', () => {
 
     expect(upsertArgs.update.state).toBe(CardState.SUSPENDED);
     expect(upsertArgs.update.lapses).toBe(8);
-    expect(upsertArgs.update.due).toEqual(
-      new Date('2099-12-31T23:59:59.999Z'),
-    );
+    expect(upsertArgs.update.due).toEqual(new Date('2099-12-31T23:59:59.999Z'));
   });
 });
 
@@ -351,6 +479,7 @@ describe('StudyService — Telemetria Defensiva, Fadiga (RN08) e Streak', () => 
     $transaction: jest.Mock;
   };
   let mockRollover: { getStudyDayBounds: jest.Mock };
+  let mockDailyStudyPolicy: { evaluateForUser: jest.Mock };
   let service: StudyService;
 
   beforeEach(() => {
@@ -391,9 +520,14 @@ describe('StudyService — Telemetria Defensiva, Fadiga (RN08) e Streak', () => 
       }),
     };
 
+    mockDailyStudyPolicy = {
+      evaluateForUser: jest.fn().mockResolvedValue(makePolicyEvaluation()),
+    };
+
     service = new StudyService(
       mockPrisma as unknown as PrismaService,
       mockRollover as unknown as RolloverService,
+      mockDailyStudyPolicy as unknown as DailyStudyPolicyService,
     );
   });
 
@@ -403,8 +537,7 @@ describe('StudyService — Telemetria Defensiva, Fadiga (RN08) e Streak', () => 
     // 2ª chamada: anomalia negativa de relógio/cliente -> piso mínimo 0 ms
     await service.submitReview(userId, flashcardId, 3, -500);
 
-    const createCalls = mockPrisma.reviewLog.create.mock
-      .calls as unknown[][];
+    const createCalls = mockPrisma.reviewLog.create.mock.calls as unknown[][];
     const firstLogArgs = createCalls[0]?.[0] as {
       data: { reviewDurationMs: number };
     };
@@ -425,8 +558,7 @@ describe('StudyService — Telemetria Defensiva, Fadiga (RN08) e Streak', () => 
     mockPrisma.reviewLog.count.mockResolvedValueOnce(49);
     await service.submitReview(userId, flashcardId, 3, 2500);
 
-    const createCalls = mockPrisma.reviewLog.create.mock
-      .calls as unknown[][];
+    const createCalls = mockPrisma.reviewLog.create.mock.calls as unknown[][];
     const fatiguedLogArgs = createCalls[0]?.[0] as {
       data: { isFatiguedReview: boolean };
     };
@@ -530,6 +662,7 @@ describe('StudyService — Progressão FSRS-6 e learningSteps (RN03)', () => {
     $transaction: jest.Mock;
   };
   let mockRollover: { getStudyDayBounds: jest.Mock };
+  let mockDailyStudyPolicy: { evaluateForUser: jest.Mock };
   let service: StudyService;
 
   beforeEach(() => {
@@ -569,9 +702,14 @@ describe('StudyService — Progressão FSRS-6 e learningSteps (RN03)', () => {
       }),
     };
 
+    mockDailyStudyPolicy = {
+      evaluateForUser: jest.fn().mockResolvedValue(makePolicyEvaluation()),
+    };
+
     service = new StudyService(
       mockPrisma as unknown as PrismaService,
       mockRollover as unknown as RolloverService,
+      mockDailyStudyPolicy as unknown as DailyStudyPolicyService,
     );
   });
 
@@ -644,5 +782,133 @@ describe('StudyService — Progressão FSRS-6 e learningSteps (RN03)', () => {
 
     expect(upsertArgs.create.learningSteps).toBe(0);
     expect(upsertArgs.create.scheduledDays).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('StudyService — Modo Chaos (RF09 / RN05)', () => {
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const deckId = '22222222-2222-4222-8222-222222222222';
+  const flashcardId = '33333333-3333-4333-8333-333333333333';
+  const todayStart = new Date('2026-11-27T07:00:00.000Z');
+  const rolloverThreshold = new Date('2026-11-28T06:59:59.999Z');
+
+  let mockPrisma: {
+    user: { findUnique: jest.Mock; update: jest.Mock };
+    cardFSRSData: {
+      findMany: jest.Mock;
+      findUnique: jest.Mock;
+      upsert: jest.Mock;
+    };
+    flashcard: { findFirst: jest.Mock };
+    reviewLog: { count: jest.Mock; findFirst: jest.Mock; create: jest.Mock };
+    $transaction: jest.Mock;
+  };
+  let mockRollover: { getStudyDayBounds: jest.Mock };
+  let mockDailyStudyPolicy: { evaluateForUser: jest.Mock };
+  let service: StudyService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+
+    mockPrisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          fsrsWeights: null,
+          timezone: 'America/Sao_Paulo',
+          dailyRolloverTime: '04:00',
+          currentStreak: 3,
+          longestStreak: 5,
+          maxDailyReviews: 100,
+        }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      cardFSRSData: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({}),
+      },
+      flashcard: {
+        findFirst: jest.fn().mockResolvedValue({ id: flashcardId }),
+      },
+      reviewLog: {
+        count: jest.fn().mockResolvedValue(1),
+        findFirst: jest.fn().mockResolvedValue({ id: 'log-today' }),
+        create: jest.fn().mockResolvedValue({}),
+      },
+      $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    };
+
+    mockRollover = {
+      getStudyDayBounds: jest.fn().mockReturnValue({
+        start: todayStart,
+        end: rolloverThreshold,
+      }),
+    };
+
+    mockDailyStudyPolicy = {
+      evaluateForUser: jest.fn().mockResolvedValue(makePolicyEvaluation()),
+    };
+
+    service = new StudyService(
+      mockPrisma as unknown as PrismaService,
+      mockRollover as unknown as RolloverService,
+      mockDailyStudyPolicy as unknown as DailyStudyPolicyService,
+    );
+  });
+
+  it('deve consultar getChaosStudyQueue com isPublished=true, select enxuto e grampo defensivo de limit (1..100)', async () => {
+    const chaosCard = makeFlashcard('chaos-1', deckId);
+    mockPrisma.cardFSRSData.findMany
+      .mockResolvedValueOnce([{ flashcard: chaosCard }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    const queue = await service.getChaosStudyQueue(userId, 999);
+    await service.getChaosStudyQueue(userId, -5);
+    await service.getChaosStudyQueue(userId, Number.NaN);
+
+    expect(queue).toEqual([chaosCard]);
+
+    const calls = mockPrisma.cardFSRSData.findMany.mock.calls as unknown[][];
+    const firstArgs = calls[0]?.[0] as {
+      where: {
+        due: { lte: Date };
+        state: { notIn: CardState[] };
+        flashcard: {
+          isPublished: boolean;
+          deck: { isArchived: boolean };
+        };
+      };
+      select: { flashcard: boolean };
+      take: number;
+    };
+    const secondArgs = calls[1]?.[0] as { take: number };
+    const thirdArgs = calls[2]?.[0] as { take: number };
+
+    expect(firstArgs.where.due.lte).toEqual(rolloverThreshold);
+    expect(firstArgs.where.state.notIn).toEqual([
+      CardState.NEW,
+      CardState.SUSPENDED,
+    ]);
+    expect(firstArgs.where.flashcard.isPublished).toBe(true);
+    expect(firstArgs.where.flashcard.deck.isArchived).toBe(false);
+    expect(firstArgs.select).toEqual({ flashcard: true });
+    expect(firstArgs.take).toBe(100);
+    expect(secondArgs.take).toBe(1);
+    expect(thirdArgs.take).toBe(50);
+  });
+
+  it('deve gravar studyMode=CHAOS no ReviewLog quando informado e manter STANDARD como padrão', async () => {
+    await service.submitReview(userId, flashcardId, 3, 2500, StudyMode.CHAOS);
+    await service.submitReview(userId, flashcardId, 3, 2500);
+
+    const createCalls = mockPrisma.reviewLog.create.mock.calls as unknown[][];
+    const chaosArgs = createCalls[0]?.[0] as { data: { studyMode: string } };
+    const standardArgs = createCalls[1]?.[0] as {
+      data: { studyMode: string };
+    };
+
+    expect(chaosArgs.data.studyMode).toBe('CHAOS');
+    expect(standardArgs.data.studyMode).toBe('STANDARD');
   });
 });
