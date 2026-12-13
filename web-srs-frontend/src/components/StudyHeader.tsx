@@ -4,13 +4,14 @@ import type { StudyHeaderProps } from "./StudyHeader.types";
 export const StudyHeader: React.FC<StudyHeaderProps> = ({
   totalCards,
   onExit,
+  mode = "STANDARD",
 }) => (
   // UI02: Restauração da âncora off-white/branca mantendo-se estritamente ao Flexbox
   // Alinhado em `max-w-7xl` com o `Header.tsx` para evitar deslocamento lateral da logo entre telas
   <header className="w-full bg-white border-b border-slate-200 px-4 py-3 shadow-sm shrink-0 z-40">
     <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
       {/* Elemento de Identidade Estática (Dumb Terminal Anchor) */}
-      <div className="flex items-center gap-2 select-none">
+      <div className="flex items-center gap-2.5 select-none">
         <span className="text-2xl">🧠</span>
         <span className="font-extrabold text-slate-900 text-lg hidden sm:block">
           FlashCards{" "}
@@ -18,6 +19,12 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
             FSRS
           </span>
         </span>
+        {mode === "CHAOS" && (
+          <span className="px-2 py-0.5 bg-violet-50 text-violet-700 border border-violet-200 rounded-md text-[11px] font-bold flex items-center gap-1">
+            <span aria-hidden="true">🎲</span>
+            <span>Modo Caos</span>
+          </span>
+        )}
       </div>
 
       <div className="flex items-center gap-4">

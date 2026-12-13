@@ -7,6 +7,7 @@ import { EditDeckModal } from "../components/EditDeckModal";
 import { EditFlashcardModal } from "../components/EditFlashcardModal";
 import { DeckHeader } from "../components/DeckHeader";
 import { FlashcardList } from "../components/FlashcardList";
+import { StudyPolicyBanner } from "../components/StudyPolicyBanner";
 // [STAND BY - FASE 3 / RF13]: Geração de Flashcards com IA fora do escopo da Fase 1
 // import { GenerateFlashcardsModal } from "../components/GenerateFlashcardsModal";
 
@@ -24,6 +25,7 @@ export const DeckDetails: React.FC = () => {
   // 1. Fonte Única da Verdade em Dados (SSOT) isolada
   const {
     deck,
+    dailyStudyPolicy,
     loading,
     error,
     hasMore,
@@ -167,6 +169,8 @@ export const DeckDetails: React.FC = () => {
         // [STAND BY - FASE 3 / RF13]
         // onGenerateWithAi={openGenerateAiModal}
       />
+
+      <StudyPolicyBanner policy={dailyStudyPolicy} />
 
       <FlashcardList
         flashcards={visibleFlashcards}

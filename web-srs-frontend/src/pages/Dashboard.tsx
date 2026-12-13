@@ -2,6 +2,7 @@ import React, { useCallback } from "react";
 import { CreateDeckModal } from "../components/CreateDeckModal";
 import { DashboardStats } from "../components/DashboardStats";
 import { DashboardDeckList } from "../components/DashboardDeckList";
+import { StudyPolicyBanner } from "../components/StudyPolicyBanner";
 import { useDashboard } from "../hooks/useDashboard";
 
 export const Dashboard: React.FC = () => {
@@ -12,6 +13,7 @@ export const Dashboard: React.FC = () => {
     totalActiveCards,
     streak,
     showStreakBonus,
+    dailyStudyPolicy,
     loading,
     error,
     isCreateDeckOpen,
@@ -73,6 +75,8 @@ export const Dashboard: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <StudyPolicyBanner policy={dailyStudyPolicy} />
 
       <DashboardStats
         streak={streak}

@@ -1,13 +1,24 @@
 import React, { useState, useCallback } from "react";
+import { useQuery } from "@apollo/client/react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
+import { GET_DAILY_STUDY_POLICY } from "../lib/graphql/study";
 import { SettingsModal } from "./SettingsModal";
 
-// SRP ESTRITO: O Header passa a atuar estritamente como Ancoragem Visual.
+// SRP ESTRITO: O Header atua como Ancoragem Visual global (UI02) e atalho do Modo Chaos (RF09).
 export const Header: React.FC = () => {
   const { user, logout } = useAuth();
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const navigate = useNavigate();
+
+  // Deduplicada no InMemoryCache com o Dashboard/DeckDetails; skip evita chamada antes do login.
+  const { data: policyData } = useQuery(GET_DAILY_STUDY_POLICY, {
+    skip: user === null,
+    fetchPolicy: "cache-and-network",
+  });
+
+  const chaosDueCount = policyData?.dailyStudyPolicy?.chaosDueCount ?? 0;
+  const hasChaosCards = chaosDueCount > 0;
 
   // Inversão de Controle: UI apenas emite intenções e roteia mediante sucesso
   const handleLogout = async () => {
@@ -24,12 +35,17 @@ export const Header: React.FC = () => {
     }
   };
 
+  const handleOpenChaosMode = useCallback(() => {
+    if (!hasChaosCards) return;
+    navigate("/study/chaos");
+  }, [hasChaosCards, navigate]);
+
   // Estabilização Referencial (O(1)) combatendo Thrashing de DOM no modal filho
   const closeSettings = useCallback(() => setIsSettingsOpen(false), []);
 
   return (
     <header className="w-full bg-white border-b border-slate-200 px-4 py-3 shadow-sm sticky top-0 z-40">
-      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
         <Link
           to="/dashboard"
           className="flex items-center gap-2 group transition-all"
@@ -45,13 +61,36 @@ export const Header: React.FC = () => {
 
         {/* Padrão Booleano Absoluto contra vazamento numérico no React 19 */}
         {user !== null && (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* RF09: Visível tanto em desktop quanto em mobile, com contagem real SSOT */}
             <button
-              disabled
-              title="Funcionalidade mapeada para a Fase 2 (TCC 2)"
-              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 text-slate-400 border border-slate-200 rounded-lg text-xs font-bold cursor-not-allowed opacity-75"
+              type="button"
+              onClick={handleOpenChaosMode}
+              disabled={!hasChaosCards}
+              aria-label={`Modo Caos (${chaosDueCount})`}
+              title={
+                hasChaosCards
+                  ? `Iniciar Modo Caos com ${chaosDueCount} ${chaosDueCount === 1 ? "cartão pendente" : "cartões pendentes"}`
+                  : "Nenhum cartão pendente em revisão para o Modo Caos"
+              }
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
+                hasChaosCards
+                  ? "bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-200 cursor-pointer"
+                  : "bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed opacity-75"
+              }`}
             >
-              <span>🎲 Modo Caos (Em Breve)</span>
+              <span aria-hidden="true">🎲</span>
+              <span className="hidden sm:inline">Modo Caos</span>
+              <span
+                data-testid="chaos-due-badge"
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none ${
+                  hasChaosCards
+                    ? "bg-violet-600 text-white"
+                    : "bg-slate-200 text-slate-500"
+                }`}
+              >
+                {chaosDueCount}
+              </span>
             </button>
 
             <button

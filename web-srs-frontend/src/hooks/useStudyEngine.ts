@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  useMutation,
-  useQuery,
-  useSuspenseQuery,
-} from "@apollo/client/react";
+import { useMutation, useQuery, useSuspenseQuery } from "@apollo/client/react";
 import { useNavigate } from "react-router-dom";
 import type { ApolloCache, Reference } from "@apollo/client/core";
-import { GET_DUE_FLASHCARDS, SUBMIT_REVIEW } from "../lib/graphql/study";
+import {
+  GET_CHAOS_STUDY_QUEUE,
+  GET_DUE_FLASHCARDS,
+  SUBMIT_REVIEW,
+} from "../lib/graphql/study";
 import { GET_ME } from "../lib/graphql/settings";
-import { type CardState } from "../gql/graphql";
+import type {
+  CardState,
+  GetDueFlashcardsQuery,
+  StudyMode,
+} from "../gql/graphql";
 import {
   getLocalStudyDayEndMs,
   isCardEligibleForStudyDay,
@@ -16,6 +20,17 @@ import {
 import { useToast } from "./useToast";
 
 const MAX_REENQUEUES_PER_CARD = 3;
+const DEFAULT_CHAOS_LIMIT = 50;
+
+type StudyQueueCard = NonNullable<
+  GetDueFlashcardsQuery["dueFlashcards"]
+>[number];
+
+interface StudyQueueControllerConfig {
+  mode: StudyMode;
+  sessionKey: string;
+  rawCards: readonly StudyQueueCard[] | null;
+}
 
 const isStillLearning = (state: CardState | null): boolean =>
   state === "LEARNING" || state === "RELEARNING";
@@ -46,7 +61,8 @@ const predictOptimisticState = (
 };
 
 /**
- * Atualiza a fila intra-sessão e sincroniza o estado do cartão no InMemoryCache.
+ * Atualiza a fila intra-sessão (`dueFlashcards` ou `chaosStudyQueue`) e sincroniza
+ * o estado do cartão no InMemoryCache.
  * Por que esta função é pura (sem mutar `Map`s de contagem)?
  * Porque o `update` do Apollo Client é invocado duas vezes por mutation com
  * `optimisticResponse` (camada otimista e resposta real); mutar contadores aqui dentro
@@ -57,6 +73,7 @@ const updateSessionQueue = (
   reviewedId: string,
   resultingState: CardState | null,
   canReenqueue: boolean,
+  mode: StudyMode,
 ): void => {
   // Mantém o estado cognitivo do cartão sincronizado no cache do Apollo Client,
   // garantindo que na próxima aparição intra-sessão o Optimistic UI saiba que o cartão
@@ -78,6 +95,29 @@ const updateSessionQueue = (
 
   const shouldReenqueue = isStillLearning(resultingState) && canReenqueue;
 
+  if (mode === "CHAOS") {
+    cache.modify({
+      fields: {
+        // Chave literal estática 'chaosStudyQueue' preserva inferência nativa de `readField` sem `any`.
+        chaosStudyQueue(
+          existingRefs: readonly Reference[] = [],
+          { readField },
+        ) {
+          const reviewedRef = existingRefs.find(
+            (ref) => readField("id", ref) === reviewedId,
+          );
+          const withoutReviewed = existingRefs.filter(
+            (ref) => readField("id", ref) !== reviewedId,
+          );
+
+          if (!shouldReenqueue || !reviewedRef) return withoutReviewed;
+          return [...withoutReviewed, reviewedRef];
+        },
+      },
+    });
+    return;
+  }
+
   cache.modify({
     fields: {
       // 2. Correção Definitiva [Base Canônica §2, §4]: Chave literal estática 'dueFlashcards'
@@ -97,14 +137,18 @@ const updateSessionQueue = (
   });
 };
 
-export const useStudyEngine = (deckId: string | null) => {
+/**
+ * Núcleo compartilhado entre a sessão padrão (`STANDARD`) e o Modo Chaos (`CHAOS`).
+ * Garante comportamento idêntico de telemetria (`performance.now`), Optimistic UI,
+ * Learn Ahead (`RN03`), notificação de Leech (`RN07`) e atalhos sem violar Rules of Hooks.
+ */
+const useStudyQueueController = ({
+  mode,
+  sessionKey,
+  rawCards,
+}: StudyQueueControllerConfig) => {
   const navigate = useNavigate();
   const { showToast } = useToast();
-
-  const { data } = useSuspenseQuery(GET_DUE_FLASHCARDS, {
-    variables: { deckId: deckId ?? "" },
-    fetchPolicy: "cache-and-network",
-  });
 
   // RN06: Lê o `dailyRolloverTime` do usuário em `cache-first` (Zero-Overfetching quando já está no cache do Dashboard),
   // alinhando o filtro temporal defensivo do cliente ao horário de virada configurado pelo estudante.
@@ -112,7 +156,6 @@ export const useStudyEngine = (deckId: string | null) => {
     fetchPolicy: "cache-first",
   });
 
-  const rawDueFlashcards = data?.dueFlashcards ?? null;
   // Extração primitiva estável para o array de dependências (Base Canônica §10, §14)
   const userRolloverTime = meData?.me?.dailyRolloverTime ?? null;
 
@@ -126,11 +169,14 @@ export const useStudyEngine = (deckId: string | null) => {
   );
 
   const queue = useMemo(() => {
-    const cards = rawDueFlashcards ?? [];
-    return cards.filter((card) =>
-      isCardEligibleForStudyDay(card, studyDayEndMs),
+    const cards = rawCards ?? [];
+    return cards.filter(
+      (card) =>
+        isCardEligibleForStudyDay(card, studyDayEndMs) &&
+        // RN05: Modo Chaos nunca exibe cartões inéditos (`NEW`) em cache desatualizado
+        (mode !== "CHAOS" || card.state !== "NEW"),
     );
-  }, [rawDueFlashcards, studyDayEndMs]);
+  }, [mode, rawCards, studyDayEndMs]);
 
   const currentCard = queue[0] ?? null;
   const nextCard = queue[1] ?? null;
@@ -155,7 +201,7 @@ export const useStudyEngine = (deckId: string | null) => {
 
   useEffect(() => {
     reenqueueCountsRef.current.clear();
-  }, [deckId]);
+  }, [sessionKey]);
 
   const handleShowAnswer = useCallback(() => {
     if (!isFlipped && hasCurrentCard) {
@@ -165,7 +211,7 @@ export const useStudyEngine = (deckId: string | null) => {
 
   const handleRating = useCallback(
     async (rating: number) => {
-      if (!currentCardId || !deckId) return;
+      if (!currentCardId || !sessionKey) return;
 
       const currentReenqueueCount =
         reenqueueCountsRef.current.get(currentCardId) ?? 0;
@@ -185,6 +231,7 @@ export const useStudyEngine = (deckId: string | null) => {
             flashcardId: currentCardId,
             rating,
             reviewDurationMs: rawDurationMs,
+            studyMode: mode,
           },
           optimisticResponse: {
             __typename: "Mutation",
@@ -200,6 +247,7 @@ export const useStudyEngine = (deckId: string | null) => {
               currentCardId,
               resultingState,
               canReenqueue,
+              mode,
             );
           },
         });
@@ -236,7 +284,8 @@ export const useStudyEngine = (deckId: string | null) => {
     [
       currentCardId,
       currentCardState,
-      deckId,
+      mode,
+      sessionKey,
       submitReviewMutation,
       showToast,
     ],
@@ -255,4 +304,40 @@ export const useStudyEngine = (deckId: string | null) => {
     handleRating,
     handleExit,
   };
+};
+
+/**
+ * Sessão de estudo padrão por baralho (`RF04` / `RF05`).
+ */
+export const useStudyEngine = (deckId: string | null) => {
+  const { data } = useSuspenseQuery(GET_DUE_FLASHCARDS, {
+    variables: { deckId: deckId ?? "" },
+    fetchPolicy: "cache-and-network",
+  });
+
+  const rawDueFlashcards = data?.dueFlashcards ?? null;
+
+  return useStudyQueueController({
+    mode: "STANDARD",
+    sessionKey: deckId ?? "",
+    rawCards: rawDueFlashcards,
+  });
+};
+
+/**
+ * Sessão intercalada global do Modo Chaos (`RF09` / `RN05`).
+ */
+export const useChaosStudyEngine = (limit: number = DEFAULT_CHAOS_LIMIT) => {
+  const { data } = useSuspenseQuery(GET_CHAOS_STUDY_QUEUE, {
+    variables: { limit },
+    fetchPolicy: "cache-and-network",
+  });
+
+  const rawChaosCards = data?.chaosStudyQueue ?? null;
+
+  return useStudyQueueController({
+    mode: "CHAOS",
+    sessionKey: `chaos:${limit}`,
+    rawCards: rawChaosCards,
+  });
 };

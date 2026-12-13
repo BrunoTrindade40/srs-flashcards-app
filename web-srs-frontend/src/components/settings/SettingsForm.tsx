@@ -6,8 +6,12 @@ import { validateSettingsInput } from "../../domain/validators";
 // 🟢 CORRIGIDO: Eliminação do Type anônimo. Importação limpa do contrato estrutural.
 import type { SettingsFormProps } from "./SettingsForm.types";
 
-// Queries cujo `dueCardsCount` depende das metas diárias (RN01) ou do horário de virada (RN06)
-const SETTINGS_AFFECTED_QUERIES = new Set(["GetMyDecks", "GetDeckDetails"]);
+// Queries cujo `dueCardsCount` ou contagem do Modo Chaos dependem das metas diárias (RN01) ou do rollover (RN06)
+const SETTINGS_AFFECTED_QUERIES = new Set([
+  "GetMyDecks",
+  "GetDeckDetails",
+  "GetDailyStudyPolicy",
+]);
 
 export const SettingsForm: React.FC<SettingsFormProps> = ({
   initialData,

@@ -15,9 +15,16 @@ import type {
   CardState,
   SubmitReviewMutationVariables,
 } from "../../src/gql/graphql";
-import { useStudyEngine } from "../../src/hooks/useStudyEngine";
+import {
+  useChaosStudyEngine,
+  useStudyEngine,
+} from "../../src/hooks/useStudyEngine";
 import { GET_ME } from "../../src/lib/graphql/settings";
-import { GET_DUE_FLASHCARDS, SUBMIT_REVIEW } from "../../src/lib/graphql/study";
+import {
+  GET_CHAOS_STUDY_QUEUE,
+  GET_DUE_FLASHCARDS,
+  SUBMIT_REVIEW,
+} from "../../src/lib/graphql/study";
 
 const DECK_ID = "deck-study-1";
 const CARD_ID = "card-study-1";
@@ -312,6 +319,118 @@ describe("useStudyEngine — FSRS-6 Learn Ahead, Optimistic UI e remoção da RN
     await waitFor(() => {
       expect(onSubmitSpy).toHaveBeenCalledTimes(4);
       expect(screen.getByTestId("total-cards")).toHaveTextContent("0");
+    });
+  });
+});
+
+const ChaosHarness = () => {
+  const { currentCard, totalCards, handleShowAnswer, handleRating } =
+    useChaosStudyEngine(50);
+
+  return (
+    <div>
+      <span data-testid="chaos-total">{totalCards}</span>
+      <span data-testid="chaos-current">{currentCard?.id ?? "NONE"}</span>
+      <button type="button" onClick={handleShowAnswer}>
+        Virar Caos
+      </button>
+      <button type="button" onClick={() => void handleRating(4)}>
+        Fácil Caos
+      </button>
+    </div>
+  );
+};
+
+describe("useChaosStudyEngine — Modo Chaos (RF09 / RN05)", () => {
+  it("deve filtrar cartões NEW em cache antigo e submeter avaliações com studyMode=CHAOS", async () => {
+    const onSubmitSpy = vi.fn();
+
+    const mocks = [
+      {
+        request: {
+          query: GET_CHAOS_STUDY_QUEUE,
+          variables: { limit: 50 },
+        },
+        result: {
+          data: {
+            chaosStudyQueue: [
+              {
+                __typename: "Flashcard" as const,
+                id: "chaos-ignored-new",
+                frontContent: "Ignorado NEW",
+                backContent: "Resposta",
+                sourceContext: null,
+                due: null,
+                state: "NEW" as const,
+              },
+              {
+                __typename: "Flashcard" as const,
+                id: "chaos-review-1",
+                frontContent: "Pergunta Chaos",
+                backContent: "Resposta Chaos",
+                sourceContext: "Deck B",
+                due: null,
+                state: "REVIEW" as const,
+              },
+            ],
+          },
+        },
+      },
+      buildBaseMocks("NEW")[1],
+      {
+        request: {
+          query: SUBMIT_REVIEW,
+          variables: (vars: SubmitReviewMutationVariables) =>
+            vars.flashcardId === "chaos-review-1" &&
+            vars.rating === 4 &&
+            vars.studyMode === "CHAOS",
+        },
+        result: (vars: SubmitReviewMutationVariables) => {
+          onSubmitSpy(vars.studyMode);
+          return {
+            data: {
+              submitReview: {
+                __typename: "ReviewResult" as const,
+                state: "REVIEW" as const,
+              },
+            },
+          };
+        },
+      },
+    ];
+
+    await act(async () => {
+      render(
+        <MockedProvider
+          mocks={mocks}
+          cache={new InMemoryCache()}
+          mockLinkDefaultOptions={{ delay: 0 }}
+        >
+          <ToastProvider>
+            <MemoryRouter>
+              <TestErrorBoundary>
+                <Suspense fallback={<div>Carregando...</div>}>
+                  <ChaosHarness />
+                </Suspense>
+              </TestErrorBoundary>
+            </MemoryRouter>
+          </ToastProvider>
+        </MockedProvider>,
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("chaos-total")).toHaveTextContent("1");
+      expect(screen.getByTestId("chaos-current")).toHaveTextContent(
+        "chaos-review-1",
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Fácil Caos" }));
+
+    await waitFor(() => {
+      expect(onSubmitSpy).toHaveBeenCalledWith("CHAOS");
+      expect(screen.getByTestId("chaos-total")).toHaveTextContent("0");
     });
   });
 });

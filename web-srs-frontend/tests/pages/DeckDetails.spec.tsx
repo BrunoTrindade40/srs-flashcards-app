@@ -4,17 +4,45 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "../../src/context/ToastProvider";
-import { GET_DECK_DETAILS, TOGGLE_DECK_ARCHIVE } from "../../src/lib/graphql/deck";
+import {
+  GET_DECK_DETAILS,
+  TOGGLE_DECK_ARCHIVE,
+} from "../../src/lib/graphql/deck";
 import {
   CREATE_FLASHCARD,
   REMOVE_FLASHCARD,
 } from "../../src/lib/graphql/flashcard";
+import { GET_DAILY_STUDY_POLICY } from "../../src/lib/graphql/study";
 import { DeckDetails } from "../../src/pages/DeckDetails";
 
 const DECK_ID = "deck-uuid-123";
 const FLASHCARD_ID = "card-uuid-456";
 
-const buildMocks = () => [
+const buildPolicyMock = (suspended = false) => ({
+  request: { query: GET_DAILY_STUDY_POLICY },
+  result: {
+    data: {
+      dailyStudyPolicy: {
+        __typename: "DailyStudyPolicy" as const,
+        baseNewCardLimit: 20,
+        effectiveNewCardLimit: suspended ? 0 : 20,
+        newCardsSuspended: suspended,
+        isConsolidationDay: suspended,
+        fatiguedYesterday: false,
+        yesterdayReviewCount: 0,
+        yesterdayFatiguedCount: 0,
+        yesterdayErrorRatePercent: 0,
+        suspensionReason: suspended
+          ? ("CONSOLIDATION_DAY" as const)
+          : ("NONE" as const),
+        chaosDueCount: 1,
+      },
+    },
+  },
+});
+
+const buildMocks = (suspended = false) => [
+  buildPolicyMock(suspended),
   {
     request: { query: GET_DECK_DETAILS, variables: { id: DECK_ID } },
     result: {
@@ -121,7 +149,7 @@ const buildMocks = () => [
 ];
 
 describe("Integração da Rota: DeckDetails e Mutações", () => {
-  const renderComponent = () => {
+  const renderComponent = (suspended = false) => {
     const testCache = new InMemoryCache({
       typePolicies: {
         Deck: {
@@ -152,7 +180,7 @@ describe("Integração da Rota: DeckDetails e Mutações", () => {
 
     return render(
       <MockedProvider
-        mocks={buildMocks()}
+        mocks={buildMocks(suspended)}
         cache={testCache}
         defaultOptions={{}}
       >
@@ -254,5 +282,14 @@ describe("Integração da Rota: DeckDetails e Mutações", () => {
         screen.getByRole("button", { name: "Iniciar Estudo (1)" }),
       ).toBeEnabled();
     });
+  });
+
+  it("deve exibir o StudyPolicyBanner nos detalhes do baralho em Dia de Consolidação (RN10)", async () => {
+    renderComponent(true);
+
+    expect(
+      await screen.findByText("Dia de Consolidação (Domingo)"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("RN10 · Consolidação")).toBeInTheDocument();
   });
 });

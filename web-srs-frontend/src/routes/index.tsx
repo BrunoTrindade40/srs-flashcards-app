@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { ChaosStudyPage } from "../pages/ChaosStudyPage";
 import { Dashboard } from "../pages/Dashboard";
 import { DeckDetails } from "../pages/DeckDetails";
 import { Login } from "../pages/Login";
@@ -25,6 +26,8 @@ export const AppRoutes: React.FC = () => {
             <Route path="/deck/:deckId" element={<DeckDetails />} />
           </Route>
         </Route>
+        {/* RF09: Rota estática `/study/chaos` deve preceder `/study/:deckId` para não colidir com `deckId="chaos"` */}
+        <Route path="/study/chaos" element={<ChaosStudyPage />} />
         {/* Rota de Foco Profundo (Sem Header) com Validação de Parâmetro */}
         <Route element={<RequireDeckParam />}>
           <Route path="/study/:deckId" element={<StudySession />} />

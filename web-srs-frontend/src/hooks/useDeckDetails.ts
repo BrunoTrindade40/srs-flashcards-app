@@ -7,6 +7,7 @@ import {
   TOGGLE_DECK_ARCHIVE,
 } from "../lib/graphql/deck";
 import { REMOVE_FLASHCARD, UPDATE_FLASHCARD } from "../lib/graphql/flashcard";
+import { GET_DAILY_STUDY_POLICY } from "../lib/graphql/study";
 import { useToast } from "./useToast";
 import type { CardState, GetDeckDetailsQuery } from "../gql/graphql";
 
@@ -35,8 +36,20 @@ export function useDeckDetails(deckId: string | null) {
     fetchPolicy: "cache-and-network",
   });
 
+  // Consulta complementar para exibir banner de pausa (RN09/RN10) e respeitar o Caminho 1 no cache otimista.
+  const { data: policyData } = useQuery(GET_DAILY_STUDY_POLICY, {
+    skip: !deckId,
+    fetchPolicy: "cache-and-network",
+  });
+
+  const dailyStudyPolicy = policyData?.dailyStudyPolicy ?? null;
+  const isNewCardsSuspended = dailyStudyPolicy?.newCardsSuspended ?? false;
+
   const deck = data?.deck ?? null;
-  const allFlashcards = useMemo(() => deck?.flashcards ?? [], [deck?.flashcards]);
+  const allFlashcards = useMemo(
+    () => deck?.flashcards ?? [],
+    [deck?.flashcards],
+  );
   const totalCount = allFlashcards.length;
 
   // 🟢 CORRIGIDO: Mapeamento defensivo com memoização.
@@ -142,7 +155,10 @@ export function useDeckDetails(deckId: string | null) {
       const optimisticState: CardState = effectiveResetProgress
         ? "NEW"
         : currentState;
+      // Caminho 1 (RN09/RN10): quando novos cartões estão suspensos, um cartão resetado/reativado
+      // retorna para `CardState.NEW` no banco, mas aguarda o próximo ciclo elegível fora da fila de hoje.
       const shouldIncrementDueCount =
+        !isNewCardsSuspended &&
         effectiveResetProgress &&
         (currentState === "SUSPENDED" || currentState === "REVIEW");
 
@@ -210,7 +226,7 @@ export function useDeckDetails(deckId: string | null) {
         "success",
       );
     },
-    [deckId, updateFlashcard, showToast],
+    [deckId, isNewCardsSuspended, updateFlashcard, showToast],
   );
 
   const handleConfirmDeleteCard = useCallback(
@@ -328,6 +344,7 @@ export function useDeckDetails(deckId: string | null) {
 
   return {
     deck,
+    dailyStudyPolicy,
     loading,
     error,
     visibleFlashcards,

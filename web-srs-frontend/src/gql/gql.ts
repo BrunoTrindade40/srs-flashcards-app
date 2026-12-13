@@ -26,7 +26,9 @@ const documents = {
     "\n  mutation UpdateMySettings($data: UpdateUserSettingsInput!) {\n    updateMySettings(data: $data) {\n      id\n      dailyNewCardLimit\n      maxDailyReviews\n      timezone\n      dailyRolloverTime\n    }\n  }\n": types.UpdateMySettingsDocument,
     "\n  mutation AnonymizeMe {\n    anonymizeMe\n  }\n": types.AnonymizeMeDocument,
     "\n  query GetDueFlashcards($deckId: ID!) {\n    dueFlashcards(deckId: $deckId) {\n      id\n      frontContent\n      backContent\n      sourceContext\n      due\n      state\n    }\n  }\n": types.GetDueFlashcardsDocument,
-    "\n  mutation SubmitReview(\n    $flashcardId: ID!\n    $rating: Int!\n    $reviewDurationMs: Int!\n  ) {\n    submitReview(\n      flashcardId: $flashcardId\n      rating: $rating\n      reviewDurationMs: $reviewDurationMs\n    ) {\n      state\n    }\n  }\n": types.SubmitReviewDocument,
+    "\n  query GetChaosStudyQueue($limit: Int = 50) {\n    chaosStudyQueue(limit: $limit) {\n      id\n      frontContent\n      backContent\n      sourceContext\n      due\n      state\n    }\n  }\n": types.GetChaosStudyQueueDocument,
+    "\n  query GetDailyStudyPolicy {\n    dailyStudyPolicy {\n      baseNewCardLimit\n      effectiveNewCardLimit\n      newCardsSuspended\n      isConsolidationDay\n      fatiguedYesterday\n      yesterdayReviewCount\n      yesterdayFatiguedCount\n      yesterdayErrorRatePercent\n      suspensionReason\n      chaosDueCount\n    }\n  }\n": types.GetDailyStudyPolicyDocument,
+    "\n  mutation SubmitReview(\n    $flashcardId: ID!\n    $rating: Int!\n    $reviewDurationMs: Int!\n    $studyMode: StudyMode\n  ) {\n    submitReview(\n      flashcardId: $flashcardId\n      rating: $rating\n      reviewDurationMs: $reviewDurationMs\n      studyMode: $studyMode\n    ) {\n      state\n    }\n  }\n": types.SubmitReviewDocument,
 };
 
 /**
@@ -98,7 +100,15 @@ export function graphql(source: "\n  query GetDueFlashcards($deckId: ID!) {\n   
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation SubmitReview(\n    $flashcardId: ID!\n    $rating: Int!\n    $reviewDurationMs: Int!\n  ) {\n    submitReview(\n      flashcardId: $flashcardId\n      rating: $rating\n      reviewDurationMs: $reviewDurationMs\n    ) {\n      state\n    }\n  }\n"): (typeof documents)["\n  mutation SubmitReview(\n    $flashcardId: ID!\n    $rating: Int!\n    $reviewDurationMs: Int!\n  ) {\n    submitReview(\n      flashcardId: $flashcardId\n      rating: $rating\n      reviewDurationMs: $reviewDurationMs\n    ) {\n      state\n    }\n  }\n"];
+export function graphql(source: "\n  query GetChaosStudyQueue($limit: Int = 50) {\n    chaosStudyQueue(limit: $limit) {\n      id\n      frontContent\n      backContent\n      sourceContext\n      due\n      state\n    }\n  }\n"): (typeof documents)["\n  query GetChaosStudyQueue($limit: Int = 50) {\n    chaosStudyQueue(limit: $limit) {\n      id\n      frontContent\n      backContent\n      sourceContext\n      due\n      state\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query GetDailyStudyPolicy {\n    dailyStudyPolicy {\n      baseNewCardLimit\n      effectiveNewCardLimit\n      newCardsSuspended\n      isConsolidationDay\n      fatiguedYesterday\n      yesterdayReviewCount\n      yesterdayFatiguedCount\n      yesterdayErrorRatePercent\n      suspensionReason\n      chaosDueCount\n    }\n  }\n"): (typeof documents)["\n  query GetDailyStudyPolicy {\n    dailyStudyPolicy {\n      baseNewCardLimit\n      effectiveNewCardLimit\n      newCardsSuspended\n      isConsolidationDay\n      fatiguedYesterday\n      yesterdayReviewCount\n      yesterdayFatiguedCount\n      yesterdayErrorRatePercent\n      suspensionReason\n      chaosDueCount\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SubmitReview(\n    $flashcardId: ID!\n    $rating: Int!\n    $reviewDurationMs: Int!\n    $studyMode: StudyMode\n  ) {\n    submitReview(\n      flashcardId: $flashcardId\n      rating: $rating\n      reviewDurationMs: $reviewDurationMs\n      studyMode: $studyMode\n    ) {\n      state\n    }\n  }\n"): (typeof documents)["\n  mutation SubmitReview(\n    $flashcardId: ID!\n    $rating: Int!\n    $reviewDurationMs: Int!\n    $studyMode: StudyMode\n  ) {\n    submitReview(\n      flashcardId: $flashcardId\n      rating: $rating\n      reviewDurationMs: $reviewDurationMs\n      studyMode: $studyMode\n    ) {\n      state\n    }\n  }\n"];
 
 export function graphql(source: string) {
   return (documents as any)[source] ?? {};

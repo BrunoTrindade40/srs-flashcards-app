@@ -42,6 +42,20 @@ export interface RecordedReview {
   flashcardId: string;
   rating: number;
   reviewDurationMs: number;
+  studyMode: string;
+}
+
+export interface MockPolicyOverrides {
+  isConsolidationDay?: boolean;
+  fatiguedYesterday?: boolean;
+  yesterdayReviewCount?: number;
+  yesterdayFatiguedCount?: number;
+  yesterdayErrorRatePercent?: number;
+  suspensionReason?: "NONE" | "FATIGUE" | "CONSOLIDATION_DAY" | "BOTH";
+}
+
+export interface SetupMockBackendOptions {
+  policyOverrides?: MockPolicyOverrides;
 }
 
 export interface RecordedSettingsUpdate {
@@ -55,6 +69,14 @@ export interface MockBackendState {
   me: MockUserSettings;
   decks: MockDeck[];
   flashcardsByDeck: Record<string, MockFlashcard[]>;
+  policy: {
+    isConsolidationDay: boolean;
+    fatiguedYesterday: boolean;
+    yesterdayReviewCount: number;
+    yesterdayFatiguedCount: number;
+    yesterdayErrorRatePercent: number;
+    suspensionReason: "NONE" | "FATIGUE" | "CONSOLIDATION_DAY" | "BOTH";
+  };
   submittedReviews: RecordedReview[];
   updatedSettings: RecordedSettingsUpdate[];
   logoutScopes: Array<string | null>;
@@ -106,8 +128,30 @@ export function createMockJwt(email: string, sub: string): string {
   return `${header}.${payload}.e2e-mock-signature`;
 }
 
-const createInitialState = (): MockBackendState => {
+const resolveSuspensionReason = (
+  isConsolidationDay: boolean,
+  fatiguedYesterday: boolean,
+  explicitReason?: "NONE" | "FATIGUE" | "CONSOLIDATION_DAY" | "BOTH",
+): "NONE" | "FATIGUE" | "CONSOLIDATION_DAY" | "BOTH" => {
+  if (explicitReason) return explicitReason;
+  if (isConsolidationDay && fatiguedYesterday) return "BOTH";
+  if (isConsolidationDay) return "CONSOLIDATION_DAY";
+  if (fatiguedYesterday) return "FATIGUE";
+  return "NONE";
+};
+
+const createInitialState = (
+  options?: SetupMockBackendOptions,
+): MockBackendState => {
   const pastDueIso = new Date(Date.now() - 3600_000).toISOString();
+  const overrides = options?.policyOverrides;
+  const isConsolidationDay = overrides?.isConsolidationDay ?? false;
+  const fatiguedYesterday = overrides?.fatiguedYesterday ?? false;
+  const suspensionReason = resolveSuspensionReason(
+    isConsolidationDay,
+    fatiguedYesterday,
+    overrides?.suspensionReason,
+  );
 
   return {
     me: {
@@ -119,6 +163,14 @@ const createInitialState = (): MockBackendState => {
       maxDailyReviews: 100,
       timezone: "America/Sao_Paulo",
       dailyRolloverTime: "04:00",
+    },
+    policy: {
+      isConsolidationDay,
+      fatiguedYesterday,
+      yesterdayReviewCount: overrides?.yesterdayReviewCount ?? 0,
+      yesterdayFatiguedCount: overrides?.yesterdayFatiguedCount ?? 0,
+      yesterdayErrorRatePercent: overrides?.yesterdayErrorRatePercent ?? 0,
+      suspensionReason,
     },
     decks: [
       {
@@ -191,16 +243,46 @@ const createInitialState = (): MockBackendState => {
   };
 };
 
+const isNewCardsSuspendedInMock = (state: MockBackendState): boolean =>
+  state.policy.isConsolidationDay || state.policy.fatiguedYesterday;
+
 const countDueCards = (
   state: MockBackendState,
   deck: MockDeck,
   nowMs: number,
 ): number => {
   if (deck.isArchived) return 0;
+  const suspendNew = isNewCardsSuspendedInMock(state);
   const cards = state.flashcardsByDeck[deck.id] ?? [];
   return cards.filter(
-    (c) => c.state !== "SUSPENDED" && new Date(c.due).getTime() <= nowMs,
+    (c) =>
+      c.state !== "SUSPENDED" &&
+      (!suspendNew || c.state !== "NEW") &&
+      new Date(c.due).getTime() <= nowMs,
   ).length;
+};
+
+const collectChaosDueCards = (
+  state: MockBackendState,
+  nowMs: number,
+): MockFlashcard[] => {
+  const activeDeckIds = new Set(
+    state.decks.filter((d) => !d.isArchived).map((d) => d.id),
+  );
+  const result: MockFlashcard[] = [];
+  for (const [deckId, cards] of Object.entries(state.flashcardsByDeck)) {
+    if (!activeDeckIds.has(deckId)) continue;
+    for (const card of cards) {
+      if (
+        card.state !== "NEW" &&
+        card.state !== "SUSPENDED" &&
+        new Date(card.due).getTime() <= nowMs
+      ) {
+        result.push(card);
+      }
+    }
+  }
+  return result;
 };
 
 const fulfillJson = async (
@@ -219,8 +301,11 @@ const fulfillJson = async (
  * Configura interceptadores determinísticos para Supabase Auth e GraphQL
  * no Chromium real, mantendo isolamento completo do banco e das credenciais reais.
  */
-export async function setupMockBackend(page: Page): Promise<MockBackendState> {
-  const state = createInitialState();
+export async function setupMockBackend(
+  page: Page,
+  options?: SetupMockBackendOptions,
+): Promise<MockBackendState> {
+  const state = createInitialState(options);
   let deckCounter = 1;
 
   const mockAuthUser = {
@@ -393,14 +478,61 @@ export async function setupMockBackend(page: Page): Promise<MockBackendState> {
       return;
     }
 
+    if (operationName === "GetDailyStudyPolicy") {
+      const newCardsSuspended = isNewCardsSuspendedInMock(state);
+      const chaosCards = collectChaosDueCards(state, nowMs);
+      await fulfillJson(route, 200, {
+        data: {
+          dailyStudyPolicy: {
+            __typename: "DailyStudyPolicy",
+            baseNewCardLimit: state.me.dailyNewCardLimit,
+            effectiveNewCardLimit: newCardsSuspended
+              ? 0
+              : state.me.dailyNewCardLimit,
+            newCardsSuspended,
+            isConsolidationDay: state.policy.isConsolidationDay,
+            fatiguedYesterday: state.policy.fatiguedYesterday,
+            yesterdayReviewCount: state.policy.yesterdayReviewCount,
+            yesterdayFatiguedCount: state.policy.yesterdayFatiguedCount,
+            yesterdayErrorRatePercent: state.policy.yesterdayErrorRatePercent,
+            suspensionReason: state.policy.suspensionReason,
+            chaosDueCount: chaosCards.length,
+          },
+        },
+      });
+      return;
+    }
+
+    if (operationName === "GetChaosStudyQueue") {
+      const limit = getNumberProp(variables, "limit") ?? 50;
+      const chaosCards = collectChaosDueCards(state, nowMs).slice(0, limit);
+      await fulfillJson(route, 200, {
+        data: {
+          chaosStudyQueue: chaosCards.map((c) => ({
+            __typename: "Flashcard",
+            id: c.id,
+            frontContent: c.frontContent,
+            backContent: c.backContent,
+            sourceContext: c.sourceContext,
+            due: c.due,
+            state: c.state,
+          })),
+        },
+      });
+      return;
+    }
+
     if (operationName === "GetDueFlashcards") {
       const deckId = getStringProp(variables, "deckId") ?? "";
       const deck = state.decks.find((d) => d.id === deckId);
+      const suspendNew = isNewCardsSuspendedInMock(state);
       const cards =
         deck && !deck.isArchived
           ? (state.flashcardsByDeck[deckId] ?? []).filter(
               (c) =>
-                c.state !== "SUSPENDED" && new Date(c.due).getTime() <= nowMs,
+                c.state !== "SUSPENDED" &&
+                (!suspendNew || c.state !== "NEW") &&
+                new Date(c.due).getTime() <= nowMs,
             )
           : [];
 
@@ -425,11 +557,13 @@ export async function setupMockBackend(page: Page): Promise<MockBackendState> {
       const rating = getNumberProp(variables, "rating") ?? 3;
       const reviewDurationMs =
         getNumberProp(variables, "reviewDurationMs") ?? 0;
+      const studyMode = getStringProp(variables, "studyMode") ?? "STANDARD";
 
       state.submittedReviews.push({
         flashcardId,
         rating,
         reviewDurationMs,
+        studyMode,
       });
 
       let targetCard: MockFlashcard | undefined;
