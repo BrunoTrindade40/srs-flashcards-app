@@ -128,6 +128,118 @@ type Deck {
 
 type ReviewResult {
   state: CardState!
+  todayReviewCount: Int!
+  maxDailyReviews: Int!
+  appliedMultiplier: Float!
+  isFatiguedReview: Boolean!
+}
+
+"""
+Progresso quantitativo do ciclo diário atual para suporte à meta (RN11) e microcopy afetivo (UI06).
+"""
+type TodayStudyProgress {
+  reviewedToday: Int!
+  maxDailyReviews: Int!
+  goalCompletionPercent: Int!
+  isOverDailyGoal: Boolean!
+  fatiguedReviewsToday: Int!
+  studiedInFocusWindowToday: Boolean!
+}
+
+"""Ponto diário de volume de revisões na trilha de consistência."""
+type DailyActivityPoint {
+  date: String!
+  reviewCount: Int!
+  fatiguedCount: Int!
+  metDailyGoal: Boolean!
+}
+
+"""
+Métricas de consistência (streak), multiplicador comportamental (RN11) e alerta anti-cramming.
+"""
+type ConsistencyStats {
+  currentStreak: Int!
+  longestStreak: Int!
+  totalXp: Int!
+  baseMultiplier: Float!
+  focusWindowBonus: Float!
+  totalMultiplier: Float!
+  isCrammingAlertActive: Boolean!
+  activeDaysLast28: Int!
+  dailyActivity: [DailyActivityPoint!]!
+}
+
+"""Ponto diário de taxa de retenção positiva (ratings 2..4)."""
+type DailyRetentionPoint {
+  date: String!
+  reviewCount: Int!
+  passedCount: Int!
+  retentionRatePercent: Int!
+}
+
+"""Resumo e série histórica de taxa de retenção (RF06)."""
+type RetentionStats {
+  windowDays: Int!
+  totalReviews: Int!
+  passedReviews: Int!
+  overallRetentionRatePercent: Int!
+  dailyRetention: [DailyRetentionPoint!]!
+}
+
+"""Ponto diário da carga futura de revisões agendadas."""
+type DailyForecastPoint {
+  date: String!
+  dueCount: Int!
+}
+
+"""Carga de revisões atrasadas e projeção para os próximos dias (RF06)."""
+type ReviewForecastStats {
+  windowDays: Int!
+  overdueCount: Int!
+  totalNextDays: Int!
+  days: [DailyForecastPoint!]!
+}
+
+"""Desempenho agregado em uma faixa horária específica (RN12)."""
+type FocusWindowBandStat {
+  band: FocusWindowBand!
+  reviewCount: Int!
+  passedCount: Int!
+  retentionRatePercent: Int!
+  avgLatencyMs: Int!
+  isEligible: Boolean!
+  isBest: Boolean!
+}
+
+"""
+Faixa horária local do estudante para ancoragem temporal e Janela de Foco (RN12).
+"""
+enum FocusWindowBand {
+  MORNING
+  AFTERNOON
+  EVENING
+  LATE_NIGHT
+}
+
+"""Diagnóstico da Janela de Foco de maior eficiência cognitiva (RN12)."""
+type FocusWindowStats {
+  hasEnoughData: Boolean!
+  minReviewsRequired: Int!
+  bestBand: FocusWindowBand
+  currentBand: FocusWindowBand!
+  isCurrentlyInFocusWindow: Boolean!
+  bands: [FocusWindowBandStat!]!
+}
+
+"""
+Contrato consolidado SSOT do Dashboard de Estatísticas (RF06), Multiplicador (RN11) e Janela de Foco (RN12).
+"""
+type StudyAnalytics {
+  todayProgress: TodayStudyProgress!
+  consistency: ConsistencyStats!
+  retention: RetentionStats!
+  forecast: ReviewForecastStats!
+  focusWindow: FocusWindowStats!
 }
 
 type Query {
@@ -135,6 +247,7 @@ type Query {
   myDecks: [Deck!]!
   deck(id: ID!): Deck!
   deckFlashcards(deckId: ID!): [Flashcard!]!
+  studyAnalytics(days: Int = 30, forecastDays: Int = 14): StudyAnalytics!
   dailyStudyPolicy: DailyStudyPolicy!
   dueFlashcards(deckId: ID!): [Flashcard!]!
   chaosStudyQueue(limit: Int = 50): [Flashcard!]!

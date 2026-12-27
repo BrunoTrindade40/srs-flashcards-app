@@ -147,4 +147,57 @@ describe('RolloverService — Sincronização Temporal e Virada Personalizada (R
       '2026-03-07T09:00:00.000Z',
     );
   });
+
+  it('deve resolver getLogicalDateKey respeitando a virada personalizada e getLocalHour com fallback seguro', () => {
+    // 2026-11-24 03:59 em America/Sao_Paulo = dia lógico 2026-11-23
+    const beforeRollover = new Date('2026-11-24T06:59:00.000Z');
+    // 2026-11-24 04:00 em America/Sao_Paulo = dia lógico 2026-11-24
+    const atRollover = new Date('2026-11-24T07:00:00.000Z');
+
+    expect(
+      service.getLogicalDateKey(beforeRollover, 'America/Sao_Paulo', '04:00'),
+    ).toBe('2026-11-23');
+    expect(
+      service.getLogicalDateKey(atRollover, 'America/Sao_Paulo', '04:00'),
+    ).toBe('2026-11-24');
+
+    expect(service.getLocalHour(beforeRollover, 'America/Sao_Paulo')).toBe(3);
+    expect(service.getLocalHour(atRollover, 'Fuso/Invalido')).toBe(4);
+  });
+
+  it('deve gerar faixas contíguas getStudyDayRangeBounds para passado (30d), futuro (14d) e travessia DST', () => {
+    // Janela de 30 dias passados encerrando hoje (2026-11-24)
+    const ref = new Date('2026-11-24T15:00:00.000Z');
+    const pastRange = service.getStudyDayRangeBounds(
+      'America/Sao_Paulo',
+      '04:00',
+      -29,
+      0,
+      ref,
+    );
+
+    expect(pastRange.todayDateKey).toBe('2026-11-24');
+    expect(pastRange.dateKeys).toHaveLength(30);
+    expect(pastRange.dateKeys[0]).toBe('2026-10-26');
+    expect(pastRange.dateKeys[29]).toBe('2026-11-24');
+    expect(pastRange.start.toISOString()).toBe('2026-10-26T07:00:00.000Z');
+    expect(pastRange.end.toISOString()).toBe('2026-11-25T06:59:59.999Z');
+
+    // Janela de 14 dias futuros (0..13) incluindo travessia DST em America/New_York (01/11/2026)
+    const nyBeforeDstEnd = new Date('2026-10-30T15:00:00.000Z');
+    const futureDstRange = service.getStudyDayRangeBounds(
+      'America/New_York',
+      '04:00',
+      0,
+      13,
+      nyBeforeDstEnd,
+    );
+
+    expect(futureDstRange.todayDateKey).toBe('2026-10-30');
+    expect(futureDstRange.dateKeys).toHaveLength(14);
+    expect(futureDstRange.dateKeys[13]).toBe('2026-11-12');
+    // 30/10 em EDT (-04:00) inicia às 08:00Z; 12/11 pós-DST está em EST (-05:00), encerrando 13/11 08:59:59.999Z
+    expect(futureDstRange.start.toISOString()).toBe('2026-10-30T08:00:00.000Z');
+    expect(futureDstRange.end.toISOString()).toBe('2026-11-13T08:59:59.999Z');
+  });
 });

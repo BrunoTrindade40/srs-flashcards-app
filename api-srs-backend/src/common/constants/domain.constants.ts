@@ -97,3 +97,32 @@ export const CHAOS_QUEUE_LIMITS = {
   MIN: 1,
   MAX: 100,
 } as const;
+
+// SSOT de janelas e pisos estatísticos de Telemetria/Analytics (RF06 / RN12 — Fase 2 / Sprint 2).
+export const ANALYTICS_LIMITS = {
+  RETENTION_DAYS_DEFAULT: 30,
+  RETENTION_DAYS_MIN: 7,
+  RETENTION_DAYS_MAX: 90,
+  ACTIVITY_DAYS: 28,
+  FORECAST_DAYS_DEFAULT: 14,
+  FORECAST_DAYS_MIN: 7,
+  FORECAST_DAYS_MAX: 30,
+  FOCUS_WINDOW_LOOKBACK_DAYS: 30,
+  FOCUS_WINDOW_MIN_TOTAL_REVIEWS: 15,
+  FOCUS_WINDOW_MIN_BAND_REVIEWS: 5,
+  // No FSRS-6, apenas Rating 1 (Again) representa lapso de esquecimento; ratings 2..4 são retenção positiva.
+  RETENTION_PASS_MIN_RATING: 2,
+} as const;
+
+// SSOT do Multiplicador de Consistência e Bônus da Janela de Foco (RN11 / RN12 — Opção 3A).
+// Acima de 100% da meta diária (`isFatiguedReview = true`), o bônus é suspenso (`CRAMMING_FALLBACK = 1.0`)
+// sem aplicar punição destrutiva de leaderboard (`RN13` permanece em Stand By na Fase 3).
+export const CONSISTENCY_MULTIPLIER = {
+  BASE: 1.0,
+  TIER_3_DAYS: 1.25,
+  TIER_7_DAYS: 1.5,
+  TIER_14_DAYS: 1.75,
+  TIER_30_DAYS: 2.0,
+  FOCUS_WINDOW_BONUS: 0.25,
+  CRAMMING_FALLBACK: 1.0,
+} as const;

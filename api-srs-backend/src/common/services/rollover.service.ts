@@ -27,6 +27,13 @@ export interface StudyCycleContext {
   logicalWeekday: number;
 }
 
+export interface StudyDayRangeBounds {
+  start: Date;
+  end: Date;
+  dateKeys: string[];
+  todayDateKey: string;
+}
+
 /**
  * Converte a string `HH:mm` (ex.: "04:00", "03:30") em horas e minutos numéricos.
  *
@@ -242,5 +249,105 @@ export class RolloverService {
       dailyRolloverTime,
       referenceDate,
     ).todayBounds;
+  }
+
+  /**
+   * RN06 / RF06: Converte um instante UTC na chave de data lógica (`YYYY-MM-DD`) do estudante,
+   * respeitando seu fuso IANA e horário de virada para agrupar corretamente estudos da madrugada.
+   */
+  public getLogicalDateKey(
+    date: Date,
+    userTimezone: string | null = DEFAULT_TIMEZONE,
+    dailyRolloverTime: string | null = DEFAULT_ROLLOVER_TIME,
+  ): string {
+    const { localTime, safeTimezone } = resolveSafeLocalContext(
+      date,
+      userTimezone,
+    );
+    const { hour, minute } = parseRolloverTime(dailyRolloverTime);
+
+    const currentTotalMinutes = localTime.hour() * 60 + localTime.minute();
+    const rolloverTotalMinutes = hour * 60 + minute;
+    const baseYmd = localTime.format('YYYY-MM-DD');
+
+    return currentTotalMinutes < rolloverTotalMinutes
+      ? shiftCalendarDateString(baseYmd, -1, safeTimezone)
+      : baseYmd;
+  }
+
+  /**
+   * RN12: Retorna a hora local (`0..23`) no fuso horário IANA do estudante com fallback seguro.
+   */
+  public getLocalHour(
+    date: Date,
+    userTimezone: string | null = DEFAULT_TIMEZONE,
+  ): number {
+    return resolveSafeLocalContext(date, userTimezone).localTime.hour();
+  }
+
+  /**
+   * RF06 / RN12: Gera fronteiras exatas (`start`, `end`) e lista ordenada de chaves `YYYY-MM-DD`
+   * para um intervalo contínuo de dias lógicos relativos a hoje (`[startOffsetDays..endOffsetDays]`),
+   * mantendo imunidade a transições de Horário de Verão (DST) por ancoragem às 12:00 locais.
+   */
+  public getStudyDayRangeBounds(
+    userTimezone: string | null = DEFAULT_TIMEZONE,
+    dailyRolloverTime: string | null = DEFAULT_ROLLOVER_TIME,
+    startOffsetDays: number = 0,
+    endOffsetDays: number = 0,
+    referenceDate: Date = new Date(),
+  ): StudyDayRangeBounds {
+    const { safeTimezone } = resolveSafeLocalContext(
+      referenceDate,
+      userTimezone,
+    );
+    const { hour, minute } = parseRolloverTime(dailyRolloverTime);
+    const todayDateKey = this.getLogicalDateKey(
+      referenceDate,
+      safeTimezone,
+      dailyRolloverTime,
+    );
+
+    const minOffset = Math.min(
+      Math.trunc(startOffsetDays),
+      Math.trunc(endOffsetDays),
+    );
+    const maxOffset = Math.max(
+      Math.trunc(startOffsetDays),
+      Math.trunc(endOffsetDays),
+    );
+
+    const dateKeys: string[] = [];
+    for (let offset = minOffset; offset <= maxOffset; offset += 1) {
+      dateKeys.push(
+        shiftCalendarDateString(todayDateKey, offset, safeTimezone),
+      );
+    }
+
+    const firstDateKey = dateKeys[0];
+    const lastDateKey = dateKeys[dateKeys.length - 1];
+    const start = buildZonedRolloverStart(
+      firstDateKey,
+      hour,
+      minute,
+      safeTimezone,
+    ).toDate();
+    const afterEndDateKey = shiftCalendarDateString(
+      lastDateKey,
+      1,
+      safeTimezone,
+    );
+    const end = new Date(
+      buildZonedRolloverStart(afterEndDateKey, hour, minute, safeTimezone)
+        .toDate()
+        .getTime() - 1,
+    );
+
+    return {
+      start,
+      end,
+      dateKeys,
+      todayDateKey,
+    };
   }
 }

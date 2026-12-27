@@ -2,18 +2,51 @@ import { UseGuards } from '@nestjs/common';
 import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
-import { CHAOS_QUEUE_LIMITS } from '../common/constants/domain.constants';
+import {
+  ANALYTICS_LIMITS,
+  CHAOS_QUEUE_LIMITS,
+} from '../common/constants/domain.constants';
 import { Flashcard } from '../flashcard/models/flashcard.model';
 import { User } from '../user/models/user.model';
 import { DailyStudyPolicy } from './models/daily-study-policy.model';
 import { ReviewResult } from './models/review-result.model';
+import { StudyAnalytics } from './models/study-analytics.model';
 import { StudyMode } from './models/study-mode.enum';
+import { StudyAnalyticsService } from './study-analytics.service';
 import { StudyService } from './study.service';
 
 @Resolver(() => Flashcard)
 @UseGuards(GqlAuthGuard)
 export class StudyResolver {
-  constructor(private readonly studyService: StudyService) {}
+  constructor(
+    private readonly studyService: StudyService,
+    private readonly studyAnalyticsService: StudyAnalyticsService,
+  ) {}
+
+  /**
+   * RF06 + RN11 + RN12: Dashboard consolidado de estatísticas e ancoragem temporal (SSOT).
+   */
+  @Query(() => StudyAnalytics, { name: 'studyAnalytics' })
+  async getStudyAnalytics(
+    @CurrentUser() user: User,
+    @Args('days', {
+      type: () => Int,
+      defaultValue: ANALYTICS_LIMITS.RETENTION_DAYS_DEFAULT,
+      nullable: true,
+    })
+    days?: number,
+    @Args('forecastDays', {
+      type: () => Int,
+      defaultValue: ANALYTICS_LIMITS.FORECAST_DAYS_DEFAULT,
+      nullable: true,
+    })
+    forecastDays?: number,
+  ): Promise<StudyAnalytics> {
+    return this.studyAnalyticsService.getStudyAnalytics(user.id, {
+      days,
+      forecastDays,
+    });
+  }
 
   /**
    * RF09 + RN09 + RN10: Política diária SSOT de carga cognitiva do estudante.

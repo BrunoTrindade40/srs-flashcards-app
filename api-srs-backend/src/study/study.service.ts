@@ -34,6 +34,11 @@ import { toCardState, toFsrsState } from './models/card-state.mapper';
 import { DailyStudyPolicy } from './models/daily-study-policy.model';
 import { ReviewResult } from './models/review-result.model';
 import { StudyMode } from './models/study-mode.enum';
+import {
+  classifyFocusWindowBand,
+  computeEffectiveMultiplier,
+} from './study-analytics.helpers';
+import { StudyAnalyticsService } from './study-analytics.service';
 
 // Base Canônica §2: Interfaces estruturais eliminam completamente uso de `any`
 interface StreakDataPayload {
@@ -145,6 +150,7 @@ export class StudyService {
     private readonly prisma: PrismaService,
     private readonly rolloverService: RolloverService,
     private readonly dailyStudyPolicyService: DailyStudyPolicyService,
+    private readonly studyAnalyticsService: StudyAnalyticsService,
   ) {}
 
   /**
@@ -302,16 +308,17 @@ export class StudyService {
       );
     }
 
+    const now = new Date();
     const userTz = userRecord?.timezone ?? DEFAULT_TIMEZONE;
     const userRolloverTime =
       userRecord?.dailyRolloverTime ?? DEFAULT_ROLLOVER_TIME;
     // RN06 / RN11: usa o contexto completo imune a DST para alinhar o cálculo de streak
     // exatamente à mesma janela lógica de "ontem" adotada pelo DailyStudyPolicyService.
     const { todayBounds, yesterdayBounds } =
-      this.rolloverService.getStudyCycleContext(userTz, userRolloverTime);
+      this.rolloverService.getStudyCycleContext(userTz, userRolloverTime, now);
 
     // 2. 🔵 SUGESTÃO APLICADA: Delegação de I/O em paralelo para otimização de latência
-    const [streakData, todayReviewCount] = await Promise.all([
+    const [streakData, todayReviewCount, bestFocusBand] = await Promise.all([
       this.resolveStreak(
         userId,
         userRecord,
@@ -321,13 +328,29 @@ export class StudyService {
       this.prisma.reviewLog.count({
         where: { userId, createdAt: { gte: todayBounds.start } },
       }),
+      this.studyAnalyticsService.resolveBestFocusBand(
+        userId,
+        userTz,
+        userRolloverTime,
+        now,
+      ),
     ]);
 
-    // 3. 🟡 ALERTA CORRIGIDO: Cálculo matemático da Fadiga Cognitiva (RN08)
+    // 3. 🟡 ALERTA CORRIGIDO: Cálculo matemático da Fadiga Cognitiva (RN08) e Multiplicador (RN11 / RN12 — Opção 3A)
     const maxDailyReviews = userRecord?.maxDailyReviews ?? 100;
     const isFatiguedReview = todayReviewCount >= maxDailyReviews;
-
-    const gainedXp = RATING_XP_MAP[rating] ?? 0;
+    const currentBand = classifyFocusWindowBand(
+      this.rolloverService.getLocalHour(now, userTz),
+    );
+    const isInFocusWindow =
+      bestFocusBand !== null && bestFocusBand === currentBand;
+    const multiplier = computeEffectiveMultiplier({
+      streak: streakData.current,
+      isInFocusWindow,
+      isCramming: isFatiguedReview,
+    });
+    const baseXp = RATING_XP_MAP[rating] ?? 0;
+    const gainedXp = Math.round(baseXp * multiplier.totalMultiplier);
 
     // Cálculo Matemático Puro
     const reviewResult = computeNextFsrsState(
@@ -340,7 +363,6 @@ export class StudyService {
     // 4. Orquestração da Transação
     // executeReviewTransaction já aplica leech protection internamente;
     // agora ele retorna o estado EFETIVO (pós-leech) — fonte única da verdade.
-    // executeReviewTransaction retorna o estado EFETIVO (pós-leech protection)
     const effectiveState = await this.executeReviewTransaction(
       userId,
       flashcardId,
@@ -354,7 +376,13 @@ export class StudyService {
       studyMode,
     );
 
-    return { state: effectiveState };
+    return {
+      state: effectiveState,
+      todayReviewCount: todayReviewCount + 1,
+      maxDailyReviews,
+      appliedMultiplier: multiplier.totalMultiplier,
+      isFatiguedReview,
+    };
   }
 
   /**
