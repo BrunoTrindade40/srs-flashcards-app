@@ -1,9 +1,9 @@
-import { InMemoryCache, type Reference } from "@apollo/client/core";
 import { MockedProvider } from "@apollo/client/testing/react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "../../src/context/ToastProvider";
+import { createApolloCache } from "../../src/lib/apolloCache";
 import {
   GET_DECK_DETAILS,
   TOGGLE_DECK_ARCHIVE,
@@ -150,33 +150,7 @@ const buildMocks = (suspended = false) => [
 
 describe("Integração da Rota: DeckDetails e Mutações", () => {
   const renderComponent = (suspended = false) => {
-    const testCache = new InMemoryCache({
-      typePolicies: {
-        Deck: {
-          fields: {
-            flashcards: {
-              keyArgs: false,
-              merge(
-                existing: readonly Reference[] = [],
-                incoming: readonly Reference[] = [],
-                { readField },
-              ) {
-                const merged = [...existing];
-                const existingIds = new Set(
-                  existing.map((ref) => readField("id", ref)),
-                );
-                incoming.forEach((ref) => {
-                  if (!existingIds.has(readField("id", ref))) {
-                    merged.push(ref);
-                  }
-                });
-                return merged;
-              },
-            },
-          },
-        },
-      },
-    });
+    const testCache = createApolloCache();
 
     return render(
       <MockedProvider
@@ -291,5 +265,41 @@ describe("Integração da Rota: DeckDetails e Mutações", () => {
       await screen.findByText("Dia de Consolidação (Domingo)"),
     ).toBeInTheDocument();
     expect(screen.getByText("RN10 · Consolidação")).toBeInTheDocument();
+  });
+
+  it("não deve incrementar dueCardsCount otimisticamente ao criar card quando novos estiverem suspensos (RN09/RN10)", async () => {
+    renderComponent(true);
+    expect(
+      await screen.findByText("Dia de Consolidação (Domingo)"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Iniciar Estudo (1)" }),
+    ).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Criar Card" }));
+
+    const frontInput = await screen.findByPlaceholderText(
+      /Qual a identidade de Euler/i,
+    );
+    const backInput = screen.getByPlaceholderText(
+      /Digite a resposta ou explicação detalhada/i,
+    );
+
+    fireEvent.change(frontInput, { target: { value: "Framework" } });
+    fireEvent.change(backInput, { target: { value: "Estrutura de trabalho" } });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar e Criar Card" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Framework")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole("button", { name: "Iniciar Estudo (1)" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Iniciar Estudo (2)" }),
+    ).not.toBeInTheDocument();
   });
 });
