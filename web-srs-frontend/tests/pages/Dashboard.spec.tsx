@@ -5,8 +5,70 @@ import { describe, expect, it } from "vitest";
 import { ToastProvider } from "../../src/context/ToastProvider";
 import { GET_MY_DECKS } from "../../src/lib/graphql/deck";
 import { GET_ME } from "../../src/lib/graphql/settings";
-import { GET_DAILY_STUDY_POLICY } from "../../src/lib/graphql/study";
+import {
+  GET_DAILY_STUDY_POLICY,
+  GET_STUDY_ANALYTICS,
+} from "../../src/lib/graphql/study";
 import { Dashboard } from "../../src/pages/Dashboard";
+
+const makeStudyAnalyticsMock = (isCrammingAlertActive = false) => ({
+  request: {
+    query: GET_STUDY_ANALYTICS,
+    variables: { days: 30, forecastDays: 14 },
+  },
+  result: {
+    data: {
+      studyAnalytics: {
+        __typename: "StudyAnalytics" as const,
+        todayProgress: {
+          __typename: "TodayStudyProgress" as const,
+          reviewedToday: isCrammingAlertActive ? 105 : 15,
+          maxDailyReviews: 100,
+          goalCompletionPercent: isCrammingAlertActive ? 105 : 15,
+          isOverDailyGoal: isCrammingAlertActive,
+          fatiguedReviewsToday: isCrammingAlertActive ? 5 : 0,
+          studiedInFocusWindowToday: true,
+        },
+        consistency: {
+          __typename: "ConsistencyStats" as const,
+          currentStreak: 3,
+          longestStreak: 7,
+          totalXp: 350,
+          baseMultiplier: 1.25,
+          focusWindowBonus: isCrammingAlertActive ? 0 : 0.25,
+          totalMultiplier: isCrammingAlertActive ? 1.0 : 1.5,
+          isCrammingAlertActive,
+          activeDaysLast28: 12,
+          dailyActivity: [],
+        },
+        retention: {
+          __typename: "RetentionStats" as const,
+          windowDays: 30,
+          totalReviews: 40,
+          passedReviews: 36,
+          overallRetentionRatePercent: 90,
+          dailyRetention: [],
+        },
+        forecast: {
+          __typename: "ReviewForecastStats" as const,
+          windowDays: 14,
+          overdueCount: 2,
+          totalNextDays: 14,
+          days: [],
+        },
+        focusWindow: {
+          __typename: "FocusWindowStats" as const,
+          hasEnoughData: true,
+          minReviewsRequired: 15,
+          bestBand: "MORNING" as const,
+          currentBand: "MORNING" as const,
+          isCurrentlyInFocusWindow: true,
+          bands: [],
+        },
+      },
+    },
+  },
+});
 
 // Fixtures alinhadas aos contratos atuais do schema GraphQL (Fase 1 + Fase 2 Sprint 1)
 const normalPolicyMock = {
@@ -78,6 +140,7 @@ const mocks = [
     },
   },
   normalPolicyMock,
+  makeStudyAnalyticsMock(false),
 ];
 
 describe("Integração da Rota: Dashboard", () => {
@@ -97,12 +160,19 @@ describe("Integração da Rota: Dashboard", () => {
     expect(
       screen.getByRole("button", { name: "Iniciar Estudo (5)" }),
     ).toBeEnabled();
+    expect(
+      await screen.findByTestId("consistency-multiplier-badge"),
+    ).toHaveTextContent("1.5x consistência");
+    expect(screen.getByTestId("focus-window-badge")).toHaveTextContent(
+      "Janela: Manhã · Agora",
+    );
   });
 
   it("deve desabilitar o botão com 'Você está em dia' ou 'Sem cartões' quando não houver fila", async () => {
     const emptyAndCaughtUpMocks = [
       mocks[0],
       normalPolicyMock,
+      makeStudyAnalyticsMock(false),
       {
         request: {
           query: GET_MY_DECKS,
@@ -165,6 +235,7 @@ describe("Integração da Rota: Dashboard", () => {
     const policyActiveMocks = [
       mocks[0],
       mocks[1],
+      makeStudyAnalyticsMock(true),
       {
         request: {
           query: GET_DAILY_STUDY_POLICY,
@@ -208,5 +279,11 @@ describe("Integração da Rota: Dashboard", () => {
     expect(
       screen.getByText(/Cota de novos hoje: 0 de 20/i),
     ).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("cramming-alert-banner"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("consistency-multiplier-badge"),
+    ).toHaveTextContent("1x (freio anti-cramming)");
   });
 });

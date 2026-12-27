@@ -1,6 +1,7 @@
 import React, { Suspense } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { MarkdownRenderer } from "../components/MarkdownRenderer";
+import { PostSessionFeedback } from "../components/PostSessionFeedback";
 import { StudyHeader } from "../components/StudyHeader";
 import { StudyCard } from "../components/StudyCard";
 import { StudyControls } from "../components/StudyControls";
@@ -16,6 +17,7 @@ const StudySessionCore: React.FC<StudySessionCoreProps> = ({ deckId }) => {
     nextCard,
     totalCards,
     isFlipped,
+    lastReviewTelemetry,
     handleShowAnswer,
     handleRating,
     handleExit,
@@ -45,17 +47,25 @@ const StudySessionCore: React.FC<StudySessionCoreProps> = ({ deckId }) => {
             <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-100">
               Você está em dia!
             </h2>
-            <p className="text-slate-400 max-w-md leading-relaxed">
-              Você dominou todos os cartões atrasados ou atingiu sua cota de
-              retenção segura para hoje. Excelente trabalho! Agora, descanse e
-              permita que seu cérebro consolide essas memórias.
-            </p>
-            <button
-              onClick={() => navigate("/dashboard")}
-              className="mt-6 px-8 py-3 bg-amber-500 text-slate-950 font-bold rounded-xl hover:bg-amber-400 transition-all shadow-lg shadow-amber-500/20 cursor-pointer"
-            >
-              Voltar ao Painel
-            </button>
+            <PostSessionFeedback
+              progress={lastReviewTelemetry}
+              mode="STANDARD"
+            />
+            <div className="flex flex-wrap items-center justify-center gap-3 mt-2">
+              <button
+                onClick={() => navigate("/dashboard")}
+                className="px-8 py-3 bg-amber-500 text-slate-950 font-bold rounded-xl hover:bg-amber-400 transition-all shadow-lg shadow-amber-500/20 cursor-pointer"
+              >
+                Voltar ao Painel
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/stats")}
+                className="px-6 py-3 bg-slate-900 text-slate-200 border border-slate-700 font-bold rounded-xl hover:bg-slate-800 transition-all cursor-pointer"
+              >
+                Ver Estatísticas
+              </button>
+            </div>
           </div>
         ) : (
           <div className="flex flex-col items-center w-full max-w-3xl mx-auto gap-6 z-10">

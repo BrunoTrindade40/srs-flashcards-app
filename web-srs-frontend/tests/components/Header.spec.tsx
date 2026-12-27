@@ -66,12 +66,22 @@ describe("Componente: Header (RF09 — Modo Caos visível no mobile e desktop co
                   path="/study/chaos"
                   element={<div data-testid="chaos-route">Rota Modo Caos</div>}
                 />
+                <Route
+                  path="/stats"
+                  element={
+                    <div data-testid="stats-route">Rota Estatísticas</div>
+                  }
+                />
               </Routes>
             </MemoryRouter>
           </ToastProvider>
         </AuthContext>
       </MockedProvider>,
     );
+
+    const statsLink = screen.getByRole("link", { name: "Estatísticas" });
+    expect(statsLink).toBeVisible();
+    expect(statsLink.className).not.toMatch(/(^|\s)hidden(\s|$)/);
 
     const chaosButton = await screen.findByRole("button", {
       name: "Modo Caos (3)",
@@ -85,6 +95,36 @@ describe("Componente: Header (RF09 — Modo Caos visível no mobile e desktop co
 
     await user.click(chaosButton);
     expect(await screen.findByTestId("chaos-route")).toBeInTheDocument();
+  });
+
+  it("deve navegar para /stats ao clicar no atalho Estatísticas no Header", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <MockedProvider
+        mocks={[makePolicyMock(0)]}
+        mockLinkDefaultOptions={{ delay: 0 }}
+      >
+        <AuthContext value={makeAuthContext(mockAuthUser)}>
+          <ToastProvider>
+            <MemoryRouter initialEntries={["/dashboard"]}>
+              <Routes>
+                <Route path="/dashboard" element={<Header />} />
+                <Route
+                  path="/stats"
+                  element={
+                    <div data-testid="stats-route">Rota Estatísticas</div>
+                  }
+                />
+              </Routes>
+            </MemoryRouter>
+          </ToastProvider>
+        </AuthContext>
+      </MockedProvider>,
+    );
+
+    await user.click(screen.getByRole("link", { name: "Estatísticas" }));
+    expect(await screen.findByTestId("stats-route")).toBeInTheDocument();
   });
 
   it("deve manter o botão Modo Caos visível e desabilitado quando chaosDueCount for 0", async () => {

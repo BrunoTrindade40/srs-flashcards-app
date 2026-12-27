@@ -11,6 +11,7 @@ const SETTINGS_AFFECTED_QUERIES = new Set([
   "GetMyDecks",
   "GetDeckDetails",
   "GetDailyStudyPolicy",
+  "GetStudyAnalytics",
 ]);
 
 export const SettingsForm: React.FC<SettingsFormProps> = ({

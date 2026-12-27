@@ -62,8 +62,14 @@ interface StudyHarnessProps {
 }
 
 const StudyHarness = ({ deckId }: StudyHarnessProps) => {
-  const { currentCard, totalCards, isFlipped, handleShowAnswer, handleRating } =
-    useStudyEngine(deckId);
+  const {
+    currentCard,
+    totalCards,
+    isFlipped,
+    lastReviewTelemetry,
+    handleShowAnswer,
+    handleRating,
+  } = useStudyEngine(deckId);
 
   return (
     <div>
@@ -71,6 +77,11 @@ const StudyHarness = ({ deckId }: StudyHarnessProps) => {
       <span data-testid="current-id">{currentCard?.id ?? "NONE"}</span>
       <span data-testid="current-state">{currentCard?.state ?? "NONE"}</span>
       <span data-testid="is-flipped">{String(isFlipped)}</span>
+      <span data-testid="telemetry-summary">
+        {lastReviewTelemetry
+          ? `${lastReviewTelemetry.reviewedToday}/${lastReviewTelemetry.maxDailyReviews}|${lastReviewTelemetry.appliedMultiplier}|${String(lastReviewTelemetry.isFatiguedReview)}`
+          : "NONE"}
+      </span>
       <button type="button" onClick={handleShowAnswer}>
         Virar
       </button>
@@ -175,6 +186,10 @@ describe("useStudyEngine — FSRS-6 Learn Ahead, Optimistic UI e remoção da RN
               submitReview: {
                 __typename: "ReviewResult" as const,
                 state: "REVIEW" as const,
+                todayReviewCount: 12,
+                maxDailyReviews: 100,
+                appliedMultiplier: 1.5,
+                isFatiguedReview: false,
               },
             },
           };
@@ -194,6 +209,9 @@ describe("useStudyEngine — FSRS-6 Learn Ahead, Optimistic UI e remoção da RN
       expect(onSubmitSpy).toHaveBeenCalledTimes(1);
       expect(onSubmitSpy).toHaveBeenCalledWith(4);
       expect(screen.getByTestId("total-cards")).toHaveTextContent("0");
+      expect(screen.getByTestId("telemetry-summary")).toHaveTextContent(
+        "12/100|1.5|false",
+      );
     });
   });
 
@@ -216,6 +234,10 @@ describe("useStudyEngine — FSRS-6 Learn Ahead, Optimistic UI e remoção da RN
               submitReview: {
                 __typename: "ReviewResult" as const,
                 state: "LEARNING" as const,
+                todayReviewCount: 1,
+                maxDailyReviews: 100,
+                appliedMultiplier: 1,
+                isFatiguedReview: false,
               },
             },
           };
@@ -234,6 +256,10 @@ describe("useStudyEngine — FSRS-6 Learn Ahead, Optimistic UI e remoção da RN
               submitReview: {
                 __typename: "ReviewResult" as const,
                 state: "REVIEW" as const,
+                todayReviewCount: 2,
+                maxDailyReviews: 100,
+                appliedMultiplier: 1,
+                isFatiguedReview: false,
               },
             },
           };
@@ -288,6 +314,10 @@ describe("useStudyEngine — FSRS-6 Learn Ahead, Optimistic UI e remoção da RN
               submitReview: {
                 __typename: "ReviewResult" as const,
                 state: "LEARNING" as const,
+                todayReviewCount: 1,
+                maxDailyReviews: 100,
+                appliedMultiplier: 1,
+                isFatiguedReview: false,
               },
             },
           };
@@ -392,6 +422,10 @@ describe("useChaosStudyEngine — Modo Chaos (RF09 / RN05)", () => {
               submitReview: {
                 __typename: "ReviewResult" as const,
                 state: "REVIEW" as const,
+                todayReviewCount: 5,
+                maxDailyReviews: 100,
+                appliedMultiplier: 1.25,
+                isFatiguedReview: false,
               },
             },
           };

@@ -43,6 +43,74 @@ export const GET_DAILY_STUDY_POLICY = graphql(`
   }
 `);
 
+export const GET_STUDY_ANALYTICS = graphql(`
+  query GetStudyAnalytics($days: Int = 30, $forecastDays: Int = 14) {
+    studyAnalytics(days: $days, forecastDays: $forecastDays) {
+      todayProgress {
+        reviewedToday
+        maxDailyReviews
+        goalCompletionPercent
+        isOverDailyGoal
+        fatiguedReviewsToday
+        studiedInFocusWindowToday
+      }
+      consistency {
+        currentStreak
+        longestStreak
+        totalXp
+        baseMultiplier
+        focusWindowBonus
+        totalMultiplier
+        isCrammingAlertActive
+        activeDaysLast28
+        dailyActivity {
+          date
+          reviewCount
+          fatiguedCount
+          metDailyGoal
+        }
+      }
+      retention {
+        windowDays
+        totalReviews
+        passedReviews
+        overallRetentionRatePercent
+        dailyRetention {
+          date
+          reviewCount
+          passedCount
+          retentionRatePercent
+        }
+      }
+      forecast {
+        windowDays
+        overdueCount
+        totalNextDays
+        days {
+          date
+          dueCount
+        }
+      }
+      focusWindow {
+        hasEnoughData
+        minReviewsRequired
+        bestBand
+        currentBand
+        isCurrentlyInFocusWindow
+        bands {
+          band
+          reviewCount
+          passedCount
+          retentionRatePercent
+          avgLatencyMs
+          isEligible
+          isBest
+        }
+      }
+    }
+  }
+`);
+
 export const SUBMIT_REVIEW = graphql(`
   mutation SubmitReview(
     $flashcardId: ID!
@@ -57,6 +125,10 @@ export const SUBMIT_REVIEW = graphql(`
       studyMode: $studyMode
     ) {
       state
+      todayReviewCount
+      maxDailyReviews
+      appliedMultiplier
+      isFatiguedReview
     }
   }
 `);

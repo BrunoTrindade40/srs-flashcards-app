@@ -3,7 +3,10 @@ import { useQuery } from "@apollo/client/react";
 import { useMemo, useState } from "react";
 import { GET_MY_DECKS } from "../lib/graphql/deck";
 import { GET_ME } from "../lib/graphql/settings";
-import { GET_DAILY_STUDY_POLICY } from "../lib/graphql/study";
+import {
+  GET_DAILY_STUDY_POLICY,
+  GET_STUDY_ANALYTICS,
+} from "../lib/graphql/study";
 import type { GetMyDecksQuery } from "../gql/graphql";
 // Importação estrita da regra de negócio (SSOT)
 import { checkStreakBonusEligibility } from "../domain/validators";
@@ -35,6 +38,12 @@ export function useDashboard() {
     fetchPolicy: "cache-and-network",
   });
 
+  // Consulta complementar de consistência e Janela de Foco (RN11/RN12); não bloqueia carregamento principal.
+  const { data: dataAnalytics } = useQuery(GET_STUDY_ANALYTICS, {
+    variables: { days: 30, forecastDays: 14 },
+    fetchPolicy: "cache-and-network",
+  });
+
   const rawDecks = dataDecks?.myDecks;
 
   const activeDecks = useMemo(() => {
@@ -60,6 +69,7 @@ export function useDashboard() {
 
   const userName = user?.name ?? "Estudante";
   const dailyStudyPolicy = dataPolicy?.dailyStudyPolicy ?? null;
+  const studyAnalytics = dataAnalytics?.studyAnalytics ?? null;
   const loading = loadingMe || loadingDecks;
   const error = errorMe || errorDecks || null;
 
@@ -71,6 +81,7 @@ export function useDashboard() {
     streak,
     showStreakBonus,
     dailyStudyPolicy,
+    studyAnalytics,
     loading,
     error,
     isCreateDeckOpen,

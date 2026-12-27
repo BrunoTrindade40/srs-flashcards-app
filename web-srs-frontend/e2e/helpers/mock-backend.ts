@@ -54,8 +54,22 @@ export interface MockPolicyOverrides {
   suspensionReason?: "NONE" | "FATIGUE" | "CONSOLIDATION_DAY" | "BOTH";
 }
 
+export type MockFocusWindowBand =
+  "MORNING" | "AFTERNOON" | "EVENING" | "LATE_NIGHT";
+
+export interface MockAnalyticsOverrides {
+  reviewedTodayInitial?: number;
+  maxDailyReviews?: number;
+  bestBand?: MockFocusWindowBand | null;
+  currentBand?: MockFocusWindowBand;
+  isCurrentlyInFocusWindow?: boolean;
+  studiedInFocusWindowToday?: boolean;
+  overdueCount?: number;
+}
+
 export interface SetupMockBackendOptions {
   policyOverrides?: MockPolicyOverrides;
+  analyticsOverrides?: MockAnalyticsOverrides;
 }
 
 export interface RecordedSettingsUpdate {
@@ -76,6 +90,14 @@ export interface MockBackendState {
     yesterdayFatiguedCount: number;
     yesterdayErrorRatePercent: number;
     suspensionReason: "NONE" | "FATIGUE" | "CONSOLIDATION_DAY" | "BOTH";
+  };
+  analytics: {
+    reviewedToday: number;
+    bestBand: MockFocusWindowBand | null;
+    currentBand: MockFocusWindowBand;
+    isCurrentlyInFocusWindow: boolean;
+    studiedInFocusWindowToday: boolean;
+    overdueCount: number;
   };
   submittedReviews: RecordedReview[];
   updatedSettings: RecordedSettingsUpdate[];
@@ -152,6 +174,7 @@ const createInitialState = (
     fatiguedYesterday,
     overrides?.suspensionReason,
   );
+  const analyticsOverrides = options?.analyticsOverrides;
 
   return {
     me: {
@@ -160,7 +183,7 @@ const createInitialState = (
       name: "Estudante E2E",
       currentStreak: 9,
       dailyNewCardLimit: 20,
-      maxDailyReviews: 100,
+      maxDailyReviews: analyticsOverrides?.maxDailyReviews ?? 100,
       timezone: "America/Sao_Paulo",
       dailyRolloverTime: "04:00",
     },
@@ -171,6 +194,19 @@ const createInitialState = (
       yesterdayFatiguedCount: overrides?.yesterdayFatiguedCount ?? 0,
       yesterdayErrorRatePercent: overrides?.yesterdayErrorRatePercent ?? 0,
       suspensionReason,
+    },
+    analytics: {
+      reviewedToday: analyticsOverrides?.reviewedTodayInitial ?? 12,
+      bestBand:
+        analyticsOverrides?.bestBand !== undefined
+          ? analyticsOverrides.bestBand
+          : "MORNING",
+      currentBand: analyticsOverrides?.currentBand ?? "MORNING",
+      isCurrentlyInFocusWindow:
+        analyticsOverrides?.isCurrentlyInFocusWindow ?? true,
+      studiedInFocusWindowToday:
+        analyticsOverrides?.studiedInFocusWindowToday ?? true,
+      overdueCount: analyticsOverrides?.overdueCount ?? 2,
     },
     decks: [
       {
@@ -552,6 +588,141 @@ export async function setupMockBackend(
       return;
     }
 
+    if (operationName === "GetStudyAnalytics") {
+      const days = getNumberProp(variables, "days") ?? 30;
+      const forecastDays = getNumberProp(variables, "forecastDays") ?? 14;
+      const reviewedToday = state.analytics.reviewedToday;
+      const maxDailyReviews = state.me.maxDailyReviews;
+      const isOverDailyGoal = reviewedToday > maxDailyReviews;
+      const fatiguedReviewsToday = isOverDailyGoal
+        ? reviewedToday - maxDailyReviews
+        : 0;
+      const goalCompletionPercent =
+        maxDailyReviews > 0
+          ? Math.round((reviewedToday / maxDailyReviews) * 100)
+          : 0;
+      const baseMultiplier = 1.5;
+      const focusWindowBonus =
+        !isOverDailyGoal && state.analytics.studiedInFocusWindowToday
+          ? 0.25
+          : 0;
+      const totalMultiplier = isOverDailyGoal
+        ? 1.0
+        : Number((baseMultiplier + focusWindowBonus).toFixed(2));
+
+      const formatDayOffset = (offset: number): string =>
+        new Date(Date.now() + offset * 86400_000).toISOString().slice(0, 10);
+
+      const dailyActivity = Array.from({ length: 28 }, (_, idx) => {
+        const offset = idx - 27;
+        const reviewCount =
+          offset === 0 ? reviewedToday : idx % 4 === 0 ? 0 : 12;
+        return {
+          __typename: "DailyActivityPoint",
+          date: formatDayOffset(offset),
+          reviewCount,
+          fatiguedCount:
+            offset === 0 && isOverDailyGoal ? fatiguedReviewsToday : 0,
+          metDailyGoal: reviewCount > 0,
+        };
+      });
+
+      const dailyRetention = Array.from({ length: days }, (_, idx) => ({
+        __typename: "DailyRetentionPoint",
+        date: formatDayOffset(idx - (days - 1)),
+        reviewCount: idx % 2 === 0 ? 10 : 0,
+        passedCount: idx % 2 === 0 ? 9 : 0,
+        retentionRatePercent: idx % 2 === 0 ? 90 : 0,
+      }));
+
+      const forecastDaysList = Array.from(
+        { length: forecastDays },
+        (_, idx) => ({
+          __typename: "DailyForecastPoint",
+          date: formatDayOffset(idx),
+          dueCount: idx === 0 ? 5 : 2,
+        }),
+      );
+
+      const bestBand = state.analytics.bestBand;
+      const hasEnoughData = bestBand !== null;
+      const bandRows: MockFocusWindowBand[] = [
+        "MORNING",
+        "AFTERNOON",
+        "EVENING",
+        "LATE_NIGHT",
+      ];
+
+      await fulfillJson(route, 200, {
+        data: {
+          studyAnalytics: {
+            __typename: "StudyAnalytics",
+            todayProgress: {
+              __typename: "TodayStudyProgress",
+              reviewedToday,
+              maxDailyReviews,
+              goalCompletionPercent,
+              isOverDailyGoal,
+              fatiguedReviewsToday,
+              studiedInFocusWindowToday:
+                state.analytics.studiedInFocusWindowToday,
+            },
+            consistency: {
+              __typename: "ConsistencyStats",
+              currentStreak: state.me.currentStreak,
+              longestStreak: 18,
+              totalXp: 1450,
+              baseMultiplier,
+              focusWindowBonus,
+              totalMultiplier,
+              isCrammingAlertActive: isOverDailyGoal,
+              activeDaysLast28: dailyActivity.filter((d) => d.metDailyGoal)
+                .length,
+              dailyActivity,
+            },
+            retention: {
+              __typename: "RetentionStats",
+              windowDays: days,
+              totalReviews: 150,
+              passedReviews: 135,
+              overallRetentionRatePercent: 90,
+              dailyRetention,
+            },
+            forecast: {
+              __typename: "ReviewForecastStats",
+              windowDays: forecastDays,
+              overdueCount: state.analytics.overdueCount,
+              totalNextDays: forecastDaysList.reduce(
+                (acc, item) => acc + item.dueCount,
+                0,
+              ),
+              days: forecastDaysList,
+            },
+            focusWindow: {
+              __typename: "FocusWindowStats",
+              hasEnoughData,
+              minReviewsRequired: 15,
+              bestBand,
+              currentBand: state.analytics.currentBand,
+              isCurrentlyInFocusWindow:
+                state.analytics.isCurrentlyInFocusWindow,
+              bands: bandRows.map((band) => ({
+                __typename: "FocusWindowBandStat",
+                band,
+                reviewCount: band === "MORNING" ? 45 : 15,
+                passedCount: band === "MORNING" ? 42 : 12,
+                retentionRatePercent: band === "MORNING" ? 93 : 80,
+                avgLatencyMs: band === "MORNING" ? 2800 : 5400,
+                isEligible: true,
+                isBest: bestBand === band,
+              })),
+            },
+          },
+        },
+      });
+      return;
+    }
+
     if (operationName === "SubmitReview") {
       const flashcardId = getStringProp(variables, "flashcardId") ?? "";
       const rating = getNumberProp(variables, "rating") ?? 3;
@@ -596,11 +767,24 @@ export async function setupMockBackend(
         targetCard.state = resultingState;
       }
 
+      state.analytics.reviewedToday += 1;
+      const isFatiguedReview =
+        state.analytics.reviewedToday > state.me.maxDailyReviews;
+      const appliedMultiplier = isFatiguedReview
+        ? 1.0
+        : state.analytics.isCurrentlyInFocusWindow
+          ? 1.75
+          : 1.5;
+
       await fulfillJson(route, 200, {
         data: {
           submitReview: {
             __typename: "ReviewResult",
             state: resultingState,
+            todayReviewCount: state.analytics.reviewedToday,
+            maxDailyReviews: state.me.maxDailyReviews,
+            appliedMultiplier,
+            isFatiguedReview,
           },
         },
       });

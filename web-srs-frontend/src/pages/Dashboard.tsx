@@ -1,8 +1,10 @@
 import React, { useCallback } from "react";
+import { Link } from "react-router-dom";
 import { CreateDeckModal } from "../components/CreateDeckModal";
 import { DashboardStats } from "../components/DashboardStats";
 import { DashboardDeckList } from "../components/DashboardDeckList";
 import { StudyPolicyBanner } from "../components/StudyPolicyBanner";
+import { CrammingAlertBanner } from "../components/analytics/CrammingAlertBanner";
 import { useDashboard } from "../hooks/useDashboard";
 
 export const Dashboard: React.FC = () => {
@@ -14,6 +16,7 @@ export const Dashboard: React.FC = () => {
     streak,
     showStreakBonus,
     dailyStudyPolicy,
+    studyAnalytics,
     loading,
     error,
     isCreateDeckOpen,
@@ -67,6 +70,13 @@ export const Dashboard: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap gap-3 w-full md:w-auto">
+          <Link
+            to="/stats"
+            className="flex-1 md:flex-none px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-2"
+          >
+            <span aria-hidden="true">📊</span>
+            <span>Ver Estatísticas</span>
+          </Link>
           <button
             onClick={openCreateDeck}
             className="flex-1 md:flex-none px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl transition-all shadow-md shadow-amber-500/10 cursor-pointer flex items-center justify-center gap-2"
@@ -78,11 +88,24 @@ export const Dashboard: React.FC = () => {
 
       <StudyPolicyBanner policy={dailyStudyPolicy} />
 
+      {studyAnalytics && (
+        <CrammingAlertBanner
+          reviewedToday={studyAnalytics.todayProgress.reviewedToday}
+          maxDailyReviews={studyAnalytics.todayProgress.maxDailyReviews}
+          isCrammingAlertActive={
+            studyAnalytics.consistency.isCrammingAlertActive
+          }
+          baseMultiplier={studyAnalytics.consistency.baseMultiplier}
+        />
+      )}
+
       <DashboardStats
         streak={streak}
         showStreakBonus={showStreakBonus}
         activeDecksCount={activeDecks.length}
         totalActiveCards={totalActiveCards}
+        consistency={studyAnalytics?.consistency ?? null}
+        focusWindow={studyAnalytics?.focusWindow ?? null}
       />
 
       <DashboardDeckList

@@ -78,6 +78,10 @@ describe("Página: ChaosStudyPage (RF09 / RN05 / UI02 / UI04)", () => {
               submitReview: {
                 __typename: "ReviewResult" as const,
                 state: "REVIEW" as const,
+                todayReviewCount: 58,
+                maxDailyReviews: 100,
+                appliedMultiplier: 1.25,
+                isFatiguedReview: false,
               },
             },
           };
@@ -120,6 +124,8 @@ describe("Página: ChaosStudyPage (RF09 / RN05 / UI02 / UI04)", () => {
       expect(
         screen.getByRole("heading", { name: "Modo Caos concluído!" }),
       ).toBeInTheDocument();
+      expect(screen.getByTestId("post-session-feedback")).toBeInTheDocument();
+      expect(screen.getByText(/58 de 100 revisões hoje/i)).toBeInTheDocument();
     });
 
     fireEvent.keyDown(window, { key: "Escape" });

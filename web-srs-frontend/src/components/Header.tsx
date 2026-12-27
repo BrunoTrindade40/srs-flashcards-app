@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from "react";
 import { useQuery } from "@apollo/client/react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { GET_DAILY_STUDY_POLICY } from "../lib/graphql/study";
 import { SettingsModal } from "./SettingsModal";
@@ -10,6 +10,8 @@ export const Header: React.FC = () => {
   const { user, logout } = useAuth();
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  const isStatsActive = location.pathname === "/stats";
 
   // Deduplicada no InMemoryCache com o Dashboard/DeckDetails; skip evita chamada antes do login.
   const { data: policyData } = useQuery(GET_DAILY_STUDY_POLICY, {
@@ -62,6 +64,21 @@ export const Header: React.FC = () => {
         {/* Padrão Booleano Absoluto contra vazamento numérico no React 19 */}
         {user !== null && (
           <div className="flex items-center gap-2 sm:gap-3">
+            {/* RF06: Atalho de Estatísticas visível em desktop e mobile */}
+            <Link
+              to="/stats"
+              aria-label="Estatísticas"
+              title="Painel de Estatísticas, Retenção e Janela de Foco"
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
+                isStatsActive
+                  ? "bg-sky-50 text-sky-700 border-sky-300"
+                  : "bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border-slate-200"
+              }`}
+            >
+              <span aria-hidden="true">📊</span>
+              <span className="hidden sm:inline">Estatísticas</span>
+            </Link>
+
             {/* RF09: Visível tanto em desktop quanto em mobile, com contagem real SSOT */}
             <button
               type="button"

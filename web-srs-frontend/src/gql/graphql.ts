@@ -26,6 +26,20 @@ export type CardState =
   | 'REVIEW'
   | 'SUSPENDED';
 
+/** Métricas de consistência (streak), multiplicador comportamental (RN11) e alerta anti-cramming. */
+export type ConsistencyStats = {
+  __typename?: 'ConsistencyStats';
+  activeDaysLast28: Scalars['Int']['output'];
+  baseMultiplier: Scalars['Float']['output'];
+  currentStreak: Scalars['Int']['output'];
+  dailyActivity: Array<DailyActivityPoint>;
+  focusWindowBonus: Scalars['Float']['output'];
+  isCrammingAlertActive: Scalars['Boolean']['output'];
+  longestStreak: Scalars['Int']['output'];
+  totalMultiplier: Scalars['Float']['output'];
+  totalXp: Scalars['Int']['output'];
+};
+
 export type CreateDeckInput = {
   description?: InputMaybe<Scalars['String']['input']>;
   sourceLanguage?: InputMaybe<Scalars['String']['input']>;
@@ -42,6 +56,31 @@ export type CreateFlashcardInput = {
   imageUrl?: InputMaybe<Scalars['String']['input']>;
   isEditedAfterAi?: InputMaybe<Scalars['Boolean']['input']>;
   sourceContext?: InputMaybe<Scalars['String']['input']>;
+};
+
+/** Ponto diário de volume de revisões na trilha de consistência. */
+export type DailyActivityPoint = {
+  __typename?: 'DailyActivityPoint';
+  date: Scalars['String']['output'];
+  fatiguedCount: Scalars['Int']['output'];
+  metDailyGoal: Scalars['Boolean']['output'];
+  reviewCount: Scalars['Int']['output'];
+};
+
+/** Ponto diário da carga futura de revisões agendadas. */
+export type DailyForecastPoint = {
+  __typename?: 'DailyForecastPoint';
+  date: Scalars['String']['output'];
+  dueCount: Scalars['Int']['output'];
+};
+
+/** Ponto diário de taxa de retenção positiva (ratings 2..4). */
+export type DailyRetentionPoint = {
+  __typename?: 'DailyRetentionPoint';
+  date: Scalars['String']['output'];
+  passedCount: Scalars['Int']['output'];
+  retentionRatePercent: Scalars['Int']['output'];
+  reviewCount: Scalars['Int']['output'];
 };
 
 /** Política diária SSOT de carga cognitiva (RN09, RN10 e contagem do Modo Chaos RF09). */
@@ -111,6 +150,36 @@ export type Flashcard = {
   /** Estado FSRS do card: NEW · LEARNING · REVIEW · RELEARNING · SUSPENDED (leech) */
   state?: Maybe<CardState>;
   updatedAt: Scalars['DateTime']['output'];
+};
+
+/** Faixa horária local do estudante para ancoragem temporal e Janela de Foco (RN12). */
+export type FocusWindowBand =
+  | 'AFTERNOON'
+  | 'EVENING'
+  | 'LATE_NIGHT'
+  | 'MORNING';
+
+/** Desempenho agregado em uma faixa horária específica (RN12). */
+export type FocusWindowBandStat = {
+  __typename?: 'FocusWindowBandStat';
+  avgLatencyMs: Scalars['Int']['output'];
+  band: FocusWindowBand;
+  isBest: Scalars['Boolean']['output'];
+  isEligible: Scalars['Boolean']['output'];
+  passedCount: Scalars['Int']['output'];
+  retentionRatePercent: Scalars['Int']['output'];
+  reviewCount: Scalars['Int']['output'];
+};
+
+/** Diagnóstico da Janela de Foco de maior eficiência cognitiva (RN12). */
+export type FocusWindowStats = {
+  __typename?: 'FocusWindowStats';
+  bands: Array<FocusWindowBandStat>;
+  bestBand?: Maybe<FocusWindowBand>;
+  currentBand: FocusWindowBand;
+  hasEnoughData: Scalars['Boolean']['output'];
+  isCurrentlyInFocusWindow: Scalars['Boolean']['output'];
+  minReviewsRequired: Scalars['Int']['output'];
 };
 
 export type Mutation = {
@@ -203,6 +272,7 @@ export type Query = {
   dueFlashcards: Array<Flashcard>;
   me: User;
   myDecks: Array<Deck>;
+  studyAnalytics: StudyAnalytics;
 };
 
 
@@ -225,15 +295,65 @@ export type QueryDueFlashcardsArgs = {
   deckId: Scalars['ID']['input'];
 };
 
+
+export type QueryStudyAnalyticsArgs = {
+  days?: InputMaybe<Scalars['Int']['input']>;
+  forecastDays?: InputMaybe<Scalars['Int']['input']>;
+};
+
+/** Resumo e série histórica de taxa de retenção (RF06). */
+export type RetentionStats = {
+  __typename?: 'RetentionStats';
+  dailyRetention: Array<DailyRetentionPoint>;
+  overallRetentionRatePercent: Scalars['Int']['output'];
+  passedReviews: Scalars['Int']['output'];
+  totalReviews: Scalars['Int']['output'];
+  windowDays: Scalars['Int']['output'];
+};
+
+/** Carga de revisões atrasadas e projeção para os próximos dias (RF06). */
+export type ReviewForecastStats = {
+  __typename?: 'ReviewForecastStats';
+  days: Array<DailyForecastPoint>;
+  overdueCount: Scalars['Int']['output'];
+  totalNextDays: Scalars['Int']['output'];
+  windowDays: Scalars['Int']['output'];
+};
+
 export type ReviewResult = {
   __typename?: 'ReviewResult';
+  appliedMultiplier: Scalars['Float']['output'];
+  isFatiguedReview: Scalars['Boolean']['output'];
+  maxDailyReviews: Scalars['Int']['output'];
   state: CardState;
+  todayReviewCount: Scalars['Int']['output'];
+};
+
+/** Contrato consolidado SSOT do Dashboard de Estatísticas (RF06), Multiplicador (RN11) e Janela de Foco (RN12). */
+export type StudyAnalytics = {
+  __typename?: 'StudyAnalytics';
+  consistency: ConsistencyStats;
+  focusWindow: FocusWindowStats;
+  forecast: ReviewForecastStats;
+  retention: RetentionStats;
+  todayProgress: TodayStudyProgress;
 };
 
 /** Modo de execução da revisão: STANDARD (baralho único) ou CHAOS (intercalado global). */
 export type StudyMode =
   | 'CHAOS'
   | 'STANDARD';
+
+/** Progresso quantitativo do ciclo diário atual para suporte à meta (RN11) e microcopy afetivo (UI06). */
+export type TodayStudyProgress = {
+  __typename?: 'TodayStudyProgress';
+  fatiguedReviewsToday: Scalars['Int']['output'];
+  goalCompletionPercent: Scalars['Int']['output'];
+  isOverDailyGoal: Scalars['Boolean']['output'];
+  maxDailyReviews: Scalars['Int']['output'];
+  reviewedToday: Scalars['Int']['output'];
+  studiedInFocusWindowToday: Scalars['Boolean']['output'];
+};
 
 export type UpdateDeckInput = {
   description?: InputMaybe<Scalars['String']['input']>;
@@ -381,6 +501,14 @@ export type GetDailyStudyPolicyQueryVariables = Exact<{ [key: string]: never; }>
 
 export type GetDailyStudyPolicyQuery = { __typename?: 'Query', dailyStudyPolicy: { __typename?: 'DailyStudyPolicy', baseNewCardLimit: number, effectiveNewCardLimit: number, newCardsSuspended: boolean, isConsolidationDay: boolean, fatiguedYesterday: boolean, yesterdayReviewCount: number, yesterdayFatiguedCount: number, yesterdayErrorRatePercent: number, suspensionReason: NewCardsSuspensionReason, chaosDueCount: number } };
 
+export type GetStudyAnalyticsQueryVariables = Exact<{
+  days?: InputMaybe<Scalars['Int']['input']>;
+  forecastDays?: InputMaybe<Scalars['Int']['input']>;
+}>;
+
+
+export type GetStudyAnalyticsQuery = { __typename?: 'Query', studyAnalytics: { __typename?: 'StudyAnalytics', todayProgress: { __typename?: 'TodayStudyProgress', reviewedToday: number, maxDailyReviews: number, goalCompletionPercent: number, isOverDailyGoal: boolean, fatiguedReviewsToday: number, studiedInFocusWindowToday: boolean }, consistency: { __typename?: 'ConsistencyStats', currentStreak: number, longestStreak: number, totalXp: number, baseMultiplier: number, focusWindowBonus: number, totalMultiplier: number, isCrammingAlertActive: boolean, activeDaysLast28: number, dailyActivity: Array<{ __typename?: 'DailyActivityPoint', date: string, reviewCount: number, fatiguedCount: number, metDailyGoal: boolean }> }, retention: { __typename?: 'RetentionStats', windowDays: number, totalReviews: number, passedReviews: number, overallRetentionRatePercent: number, dailyRetention: Array<{ __typename?: 'DailyRetentionPoint', date: string, reviewCount: number, passedCount: number, retentionRatePercent: number }> }, forecast: { __typename?: 'ReviewForecastStats', windowDays: number, overdueCount: number, totalNextDays: number, days: Array<{ __typename?: 'DailyForecastPoint', date: string, dueCount: number }> }, focusWindow: { __typename?: 'FocusWindowStats', hasEnoughData: boolean, minReviewsRequired: number, bestBand?: FocusWindowBand | null, currentBand: FocusWindowBand, isCurrentlyInFocusWindow: boolean, bands: Array<{ __typename?: 'FocusWindowBandStat', band: FocusWindowBand, reviewCount: number, passedCount: number, retentionRatePercent: number, avgLatencyMs: number, isEligible: boolean, isBest: boolean }> } } };
+
 export type SubmitReviewMutationVariables = Exact<{
   flashcardId: Scalars['ID']['input'];
   rating: Scalars['Int']['input'];
@@ -389,7 +517,7 @@ export type SubmitReviewMutationVariables = Exact<{
 }>;
 
 
-export type SubmitReviewMutation = { __typename?: 'Mutation', submitReview: { __typename?: 'ReviewResult', state: CardState } };
+export type SubmitReviewMutation = { __typename?: 'Mutation', submitReview: { __typename?: 'ReviewResult', state: CardState, todayReviewCount: number, maxDailyReviews: number, appliedMultiplier: number, isFatiguedReview: boolean } };
 
 
 export const GetMyDecksDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"GetMyDecks"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"myDecks"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"title"}},{"kind":"Field","name":{"kind":"Name","value":"description"}},{"kind":"Field","name":{"kind":"Name","value":"sourceLanguage"}},{"kind":"Field","name":{"kind":"Name","value":"targetLanguage"}},{"kind":"Field","name":{"kind":"Name","value":"isArchived"}},{"kind":"Field","name":{"kind":"Name","value":"dueCardsCount"}},{"kind":"Field","name":{"kind":"Name","value":"_count"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"flashcards"}}]}}]}}]}}]} as unknown as DocumentNode<GetMyDecksQuery, GetMyDecksQueryVariables>;
@@ -407,4 +535,5 @@ export const AnonymizeMeDocument = {"kind":"Document","definitions":[{"kind":"Op
 export const GetDueFlashcardsDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"GetDueFlashcards"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"deckId"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"ID"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"dueFlashcards"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"deckId"},"value":{"kind":"Variable","name":{"kind":"Name","value":"deckId"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"frontContent"}},{"kind":"Field","name":{"kind":"Name","value":"backContent"}},{"kind":"Field","name":{"kind":"Name","value":"sourceContext"}},{"kind":"Field","name":{"kind":"Name","value":"due"}},{"kind":"Field","name":{"kind":"Name","value":"state"}}]}}]}}]} as unknown as DocumentNode<GetDueFlashcardsQuery, GetDueFlashcardsQueryVariables>;
 export const GetChaosStudyQueueDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"GetChaosStudyQueue"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"limit"}},"type":{"kind":"NamedType","name":{"kind":"Name","value":"Int"}},"defaultValue":{"kind":"IntValue","value":"50"}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"chaosStudyQueue"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"limit"},"value":{"kind":"Variable","name":{"kind":"Name","value":"limit"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"frontContent"}},{"kind":"Field","name":{"kind":"Name","value":"backContent"}},{"kind":"Field","name":{"kind":"Name","value":"sourceContext"}},{"kind":"Field","name":{"kind":"Name","value":"due"}},{"kind":"Field","name":{"kind":"Name","value":"state"}}]}}]}}]} as unknown as DocumentNode<GetChaosStudyQueueQuery, GetChaosStudyQueueQueryVariables>;
 export const GetDailyStudyPolicyDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"GetDailyStudyPolicy"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"dailyStudyPolicy"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"baseNewCardLimit"}},{"kind":"Field","name":{"kind":"Name","value":"effectiveNewCardLimit"}},{"kind":"Field","name":{"kind":"Name","value":"newCardsSuspended"}},{"kind":"Field","name":{"kind":"Name","value":"isConsolidationDay"}},{"kind":"Field","name":{"kind":"Name","value":"fatiguedYesterday"}},{"kind":"Field","name":{"kind":"Name","value":"yesterdayReviewCount"}},{"kind":"Field","name":{"kind":"Name","value":"yesterdayFatiguedCount"}},{"kind":"Field","name":{"kind":"Name","value":"yesterdayErrorRatePercent"}},{"kind":"Field","name":{"kind":"Name","value":"suspensionReason"}},{"kind":"Field","name":{"kind":"Name","value":"chaosDueCount"}}]}}]}}]} as unknown as DocumentNode<GetDailyStudyPolicyQuery, GetDailyStudyPolicyQueryVariables>;
-export const SubmitReviewDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"SubmitReview"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"flashcardId"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"ID"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"rating"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"Int"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"reviewDurationMs"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"Int"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"studyMode"}},"type":{"kind":"NamedType","name":{"kind":"Name","value":"StudyMode"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"submitReview"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"flashcardId"},"value":{"kind":"Variable","name":{"kind":"Name","value":"flashcardId"}}},{"kind":"Argument","name":{"kind":"Name","value":"rating"},"value":{"kind":"Variable","name":{"kind":"Name","value":"rating"}}},{"kind":"Argument","name":{"kind":"Name","value":"reviewDurationMs"},"value":{"kind":"Variable","name":{"kind":"Name","value":"reviewDurationMs"}}},{"kind":"Argument","name":{"kind":"Name","value":"studyMode"},"value":{"kind":"Variable","name":{"kind":"Name","value":"studyMode"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"state"}}]}}]}}]} as unknown as DocumentNode<SubmitReviewMutation, SubmitReviewMutationVariables>;
+export const GetStudyAnalyticsDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"GetStudyAnalytics"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"days"}},"type":{"kind":"NamedType","name":{"kind":"Name","value":"Int"}},"defaultValue":{"kind":"IntValue","value":"30"}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"forecastDays"}},"type":{"kind":"NamedType","name":{"kind":"Name","value":"Int"}},"defaultValue":{"kind":"IntValue","value":"14"}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"studyAnalytics"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"days"},"value":{"kind":"Variable","name":{"kind":"Name","value":"days"}}},{"kind":"Argument","name":{"kind":"Name","value":"forecastDays"},"value":{"kind":"Variable","name":{"kind":"Name","value":"forecastDays"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"todayProgress"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"reviewedToday"}},{"kind":"Field","name":{"kind":"Name","value":"maxDailyReviews"}},{"kind":"Field","name":{"kind":"Name","value":"goalCompletionPercent"}},{"kind":"Field","name":{"kind":"Name","value":"isOverDailyGoal"}},{"kind":"Field","name":{"kind":"Name","value":"fatiguedReviewsToday"}},{"kind":"Field","name":{"kind":"Name","value":"studiedInFocusWindowToday"}}]}},{"kind":"Field","name":{"kind":"Name","value":"consistency"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"currentStreak"}},{"kind":"Field","name":{"kind":"Name","value":"longestStreak"}},{"kind":"Field","name":{"kind":"Name","value":"totalXp"}},{"kind":"Field","name":{"kind":"Name","value":"baseMultiplier"}},{"kind":"Field","name":{"kind":"Name","value":"focusWindowBonus"}},{"kind":"Field","name":{"kind":"Name","value":"totalMultiplier"}},{"kind":"Field","name":{"kind":"Name","value":"isCrammingAlertActive"}},{"kind":"Field","name":{"kind":"Name","value":"activeDaysLast28"}},{"kind":"Field","name":{"kind":"Name","value":"dailyActivity"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"date"}},{"kind":"Field","name":{"kind":"Name","value":"reviewCount"}},{"kind":"Field","name":{"kind":"Name","value":"fatiguedCount"}},{"kind":"Field","name":{"kind":"Name","value":"metDailyGoal"}}]}}]}},{"kind":"Field","name":{"kind":"Name","value":"retention"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"windowDays"}},{"kind":"Field","name":{"kind":"Name","value":"totalReviews"}},{"kind":"Field","name":{"kind":"Name","value":"passedReviews"}},{"kind":"Field","name":{"kind":"Name","value":"overallRetentionRatePercent"}},{"kind":"Field","name":{"kind":"Name","value":"dailyRetention"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"date"}},{"kind":"Field","name":{"kind":"Name","value":"reviewCount"}},{"kind":"Field","name":{"kind":"Name","value":"passedCount"}},{"kind":"Field","name":{"kind":"Name","value":"retentionRatePercent"}}]}}]}},{"kind":"Field","name":{"kind":"Name","value":"forecast"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"windowDays"}},{"kind":"Field","name":{"kind":"Name","value":"overdueCount"}},{"kind":"Field","name":{"kind":"Name","value":"totalNextDays"}},{"kind":"Field","name":{"kind":"Name","value":"days"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"date"}},{"kind":"Field","name":{"kind":"Name","value":"dueCount"}}]}}]}},{"kind":"Field","name":{"kind":"Name","value":"focusWindow"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"hasEnoughData"}},{"kind":"Field","name":{"kind":"Name","value":"minReviewsRequired"}},{"kind":"Field","name":{"kind":"Name","value":"bestBand"}},{"kind":"Field","name":{"kind":"Name","value":"currentBand"}},{"kind":"Field","name":{"kind":"Name","value":"isCurrentlyInFocusWindow"}},{"kind":"Field","name":{"kind":"Name","value":"bands"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"band"}},{"kind":"Field","name":{"kind":"Name","value":"reviewCount"}},{"kind":"Field","name":{"kind":"Name","value":"passedCount"}},{"kind":"Field","name":{"kind":"Name","value":"retentionRatePercent"}},{"kind":"Field","name":{"kind":"Name","value":"avgLatencyMs"}},{"kind":"Field","name":{"kind":"Name","value":"isEligible"}},{"kind":"Field","name":{"kind":"Name","value":"isBest"}}]}}]}}]}}]}}]} as unknown as DocumentNode<GetStudyAnalyticsQuery, GetStudyAnalyticsQueryVariables>;
+export const SubmitReviewDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"SubmitReview"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"flashcardId"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"ID"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"rating"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"Int"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"reviewDurationMs"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"Int"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"studyMode"}},"type":{"kind":"NamedType","name":{"kind":"Name","value":"StudyMode"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"submitReview"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"flashcardId"},"value":{"kind":"Variable","name":{"kind":"Name","value":"flashcardId"}}},{"kind":"Argument","name":{"kind":"Name","value":"rating"},"value":{"kind":"Variable","name":{"kind":"Name","value":"rating"}}},{"kind":"Argument","name":{"kind":"Name","value":"reviewDurationMs"},"value":{"kind":"Variable","name":{"kind":"Name","value":"reviewDurationMs"}}},{"kind":"Argument","name":{"kind":"Name","value":"studyMode"},"value":{"kind":"Variable","name":{"kind":"Name","value":"studyMode"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"state"}},{"kind":"Field","name":{"kind":"Name","value":"todayReviewCount"}},{"kind":"Field","name":{"kind":"Name","value":"maxDailyReviews"}},{"kind":"Field","name":{"kind":"Name","value":"appliedMultiplier"}},{"kind":"Field","name":{"kind":"Name","value":"isFatiguedReview"}}]}}]}}]} as unknown as DocumentNode<SubmitReviewMutation, SubmitReviewMutationVariables>;

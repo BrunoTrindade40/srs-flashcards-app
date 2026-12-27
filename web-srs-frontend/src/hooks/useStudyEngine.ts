@@ -17,6 +17,7 @@ import {
   getLocalStudyDayEndMs,
   isCardEligibleForStudyDay,
 } from "../domain/studyQueue";
+import type { SessionCompletionProgress } from "../domain/studyFeedback";
 import { useToast } from "./useToast";
 
 const MAX_REENQUEUES_PER_CARD = 3;
@@ -183,15 +184,30 @@ const useStudyQueueController = ({
   const totalCards = queue.length;
 
   const [isFlipped, setIsFlipped] = useState<boolean>(false);
+  const [telemetryRecord, setTelemetryRecord] = useState<{
+    sessionKey: string;
+    progress: SessionCompletionProgress;
+  } | null>(null);
   const startTimeRef = useRef<number>(0);
   const reenqueueCountsRef = useRef<Map<string, number>>(new Map());
 
   const [submitReviewMutation] = useMutation(SUBMIT_REVIEW);
 
+  // Deriva telemetria vinculada à sessão ativa sem chamar setState em useEffect
+  const lastReviewTelemetry =
+    telemetryRecord?.sessionKey === sessionKey
+      ? telemetryRecord.progress
+      : null;
+
   // 3. Extração de primitivos estáveis [Base Canônica §10, §14]
   const currentCardId = currentCard?.id ?? null;
   const currentCardState = currentCard?.state ?? null;
   const hasCurrentCard = currentCardId !== null;
+  const userMaxDailyReviews = meData?.me?.maxDailyReviews ?? 100;
+  const lastReviewedToday = lastReviewTelemetry?.reviewedToday ?? 0;
+  const lastMaxReviews =
+    lastReviewTelemetry?.maxDailyReviews ?? userMaxDailyReviews;
+  const lastAppliedMultiplier = lastReviewTelemetry?.appliedMultiplier ?? 1;
 
   useEffect(() => {
     if (currentCardId !== null) {
@@ -226,6 +242,7 @@ const useStudyQueueController = ({
       startTimeRef.current = performance.now();
 
       try {
+        const optimisticTodayCount = lastReviewedToday + 1;
         const result = await submitReviewMutation({
           variables: {
             flashcardId: currentCardId,
@@ -238,6 +255,10 @@ const useStudyQueueController = ({
             submitReview: {
               __typename: "ReviewResult",
               state: predictOptimisticState(currentCardState, rating),
+              todayReviewCount: optimisticTodayCount,
+              maxDailyReviews: lastMaxReviews,
+              appliedMultiplier: lastAppliedMultiplier,
+              isFatiguedReview: optimisticTodayCount > lastMaxReviews,
             },
           },
           update(cache, { data }) {
@@ -252,7 +273,20 @@ const useStudyQueueController = ({
           },
         });
 
-        const finalState = result.data?.submitReview?.state ?? null;
+        const reviewPayload = result.data?.submitReview ?? null;
+        if (reviewPayload) {
+          setTelemetryRecord({
+            sessionKey,
+            progress: {
+              reviewedToday: reviewPayload.todayReviewCount,
+              maxDailyReviews: reviewPayload.maxDailyReviews,
+              appliedMultiplier: reviewPayload.appliedMultiplier,
+              isFatiguedReview: reviewPayload.isFatiguedReview,
+            },
+          });
+        }
+
+        const finalState = reviewPayload?.state ?? null;
 
         // Incrementa o contador uma única vez após a resposta real do servidor,
         // garantindo no máximo `MAX_REENQUEUES_PER_CARD` re-enfileiramentos por cartão.
@@ -284,6 +318,9 @@ const useStudyQueueController = ({
     [
       currentCardId,
       currentCardState,
+      lastAppliedMultiplier,
+      lastMaxReviews,
+      lastReviewedToday,
       mode,
       sessionKey,
       submitReviewMutation,
@@ -300,6 +337,7 @@ const useStudyQueueController = ({
     nextCard,
     totalCards,
     isFlipped,
+    lastReviewTelemetry,
     handleShowAnswer,
     handleRating,
     handleExit,
