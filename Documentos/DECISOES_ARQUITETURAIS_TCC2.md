@@ -23,6 +23,10 @@ Este documento registra, em formato de **Architectural Decision Records (ADRs)**
 | **ADR-06** | Contexto Temporal Imune a Horário de Verão (DST) via `RolloverService.getStudyCycleContext` | `RN06`, `RN09`, `RN10`, Streak | Implementado | `6c7af2a`, `052a03c` |
 | **ADR-07** | Arquitetura e UX Cognitiva do Modo Chaos (`RF09`/`RN05`) | `RF09`, `RN05`, `UI01`, `UI03`, `UI04` | Implementado | `6c7af2a`, `56cfd06` |
 | **ADR-08** | Política de Cache `replaceDeduplicating` no Apollo Client v4 (`apolloCache.ts`) | Frontend / Cache SSOT | Implementado | `3ef5426` |
+| **ADR-09** | Gráficos SVG Nativos em Flexbox + *Code-Splitting* `React.lazy` (**Opção 1A**) | `RF06`, `UI01`, Performance | Implementado | `622b7e7` |
+| **ADR-10** | Rota Dedicada `/stats` + Resumo Integrado no Dashboard (**Opção 2A**) | `RF06`, `UI02`, UX Cognitiva | Implementado | `622b7e7` |
+| **ADR-11** | Analytics SSOT Zero-Migration, Janela de Foco (`RN12`) e Multiplicador/Freio Anti-Cramming (`RN11` — **Opção 3A**) | `RF06`, `RN11`, `RN12`, `RNF04` | Implementado | `f0cea47`, `622b7e7` |
+| **ADR-12** | Microcopy Afetivo Dinâmico (`UI06`) via Telemetria Retrocompatível em `ReviewResult` | `UI06`, `RN11`, `UI04` | Implementado | `f0cea47`, `622b7e7` |
 
 ---
 
@@ -265,11 +269,131 @@ Extrair a configuração do cache para módulo puro `web-srs-frontend/src/lib/ap
 
 ---
 
+---
+
+## ADR-09 — Gráficos SVG Nativos em Flexbox + *Code-Splitting* `React.lazy` (**Opção 1A**)
+
+### Contexto
+O bundle inicial do frontend encontrava-se em `~1,14 MB` (gerando alertas no `vite build` acima de 500 kB) antes da entrada dos painéis gráficos de `RF06`. Instalar uma biblioteca pesada de gráficos ampliaria ainda mais o pacote final e traria risco de renderização interna fora do padrão Flexbox (`UI01`).
+
+### Opções Avaliadas
+1. **Opção 1A (Adotada):** construir gráficos autorais em **SVG nativo leve** (`RetentionChart`, `ReviewForecastChart`) e componentes em **Flexbox puro** (`ConsistencyStreakChart`, `FocusWindowChart`), combinados a *code-splitting* via `React.lazy` nas 6 rotas da aplicação.
+2. **Opção 1B:** instalar biblioteca externa (ex.: `recharts`) sobre `React.lazy`.
+
+### Decisão Adotada
+Adotar a **Opção 1A**: gráficos SVG/Flexbox autorais sem nenhuma nova dependência de produção e conversão das 6 páginas (`Login`, `Dashboard`, `StatisticsPage`, `DeckDetails`, `ChaosStudyPage`, `StudySession`) para `React.lazy` + `<Suspense>` em `web-srs-frontend/src/routes/index.tsx`.
+
+### Justificativa Técnica e Pedagógica (ABNT)
+- Preserva conformidade integral com **`UI01`** (auditoria Playwright DOM comprovou `0` elementos com CSS Grid) e remove ruído visual com visualizações enxutas voltadas exclusivamente à decisão pedagógica (MAYER, 2001).
+- Elimina ~300–450 kB de biblioteca externa, warnings com React 19 e mocks de `ResizeObserver` no Vitest/jsdom, reduzindo o chunk inicial do `vite build` para **`332,19 kB` (`102,79 kB` gzip)**, com `StatisticsPage` carregado sob demanda em **`17,81 kB`** e `MarkdownRenderer` isolado em **`429,75 kB`** (zero alertas > 500 kB).
+
+### Trade-offs e Subsídio para Tese/Apresentação
+- **Trade-off:** gráficos sem animações complexas de tooltip interativo por biblioteca terceira; compensado por controle total de acessibilidade (`role="img"`, `<title>`, `aria-label`), estabilidade determinística e código autoral defensável perante a banca.
+
+### Arquivos-Chave
+- `web-srs-frontend/src/routes/index.tsx`
+- `web-srs-frontend/src/components/analytics/RetentionChart.tsx`
+- `web-srs-frontend/src/components/analytics/ReviewForecastChart.tsx`
+- `web-srs-frontend/src/components/analytics/ConsistencyStreakChart.tsx`
+- `web-srs-frontend/src/components/analytics/FocusWindowChart.tsx`
+
+---
+
+## ADR-10 — Rota Dedicada `/stats` + Resumo Integrado no Dashboard (**Opção 2A**)
+
+### Contexto
+Era necessário definir se os 4 painéis gráficos de `RF06` seriam embutidos diretamente no `/dashboard` ou isolados em página própria alimentada por resumo enxuto na tela inicial.
+
+### Opções Avaliadas
+1. **Opção 2A (Adotada):** criar a rota dedicada `/stats` (`StatisticsPage.tsx`) acessível pelo `Header` (desktop e mobile) e pelo `Dashboard`, exibindo no `/dashboard` apenas os indicadores de ação rápida (badges de multiplicador `RN11`, Janela de Foco `RN12` e `CrammingAlertBanner` quando ativo).
+2. **Opção 2B:** incorporar todos os 4 gráficos diretamente no `/dashboard`.
+
+### Decisão Adotada
+Adotar a **Opção 2A**, isolando os gráficos completos e o seletor de janela (`14d` / `30d` / `60d`) em `/stats` (`StatisticsPage.tsx`), mantendo a barra superior clara e acessível (`Header.tsx` com atalho `Estatísticas`) e preservando o `/dashboard` focado nos baralhos e na retomada imediata de estudo.
+
+### Justificativa Técnica e Pedagógica (ABNT)
+- Reduz carga cognitiva estranha no fluxo cotidiano de entrada (MAYER, 2001): o estudante visualiza sua ofensiva, multiplicador e melhor faixa horária em um olhar sem rolagem extensa antes de iniciar a sessão, e aprofunda sua curva de retenção/previsão em `/stats` quando desejar reflexão metacognitiva (BJORK, 1994).
+
+### Trade-offs e Subsídio para Tese/Apresentação
+- **Trade-off:** demanda 1 clique adicional para consultar séries históricas detalhadas; mitigado por atalhos diretos no `Header`, no `Dashboard` e ao término de cada sessão de estudo.
+
+### Arquivos-Chave
+- `web-srs-frontend/src/pages/StatisticsPage.tsx`
+- `web-srs-frontend/src/components/Header.tsx`
+- `web-srs-frontend/src/components/DashboardStats.tsx`
+- `web-srs-frontend/src/pages/Dashboard.tsx`
+
+---
+
+## ADR-11 — Analytics SSOT Zero-Migration, Janela de Foco (`RN12`) e Multiplicador/Freio Anti-Cramming (`RN11` — **Opção 3A**)
+
+### Contexto
+Os requisitos `RF06`, `RN11` e `RN12` precisavam ser entregues sobre a infraestrutura existente do PostgreSQL/Prisma sem criar tabelas redundantes nem reativar a mecânica punitiva de Fase 3 (`RN13`, pontuação `0.1` em *leaderboards*). Além disso, toda agregação de horários e dias lógicos precisava respeitar `RN06` e resistir a transições de Horário de Verão (DST).
+
+### Opções Avaliadas
+1. **Para Persistência — Criar novas tabelas agregadas:** exigiria migration no Supabase e sincronização extra em toda mutação de revisão.
+2. **Para `RN11` — Opção 3B:** exibir multiplicador apenas visualmente sem impactar `gainedXp` em `submitReview`.
+3. **Opção 3A (Adotada):** arquitetura **zero migration** em `StudyAnalyticsService` (3 queries paralelas sobre índices compostos `@@index([userId, createdAt])` e `@@index([userId, due])` + helpers DST `getLogicalDateKey`, `getLocalHour` e `getStudyDayRangeBounds` em `RolloverService`), aplicando o multiplicador `RN11`/`RN12` também sobre `gainedXp` em `StudyService.submitReview` dentro da meta saudável (`<= 100%`) e suspendendo bônus (`1.0x`) quando `isFatiguedReview === true`.
+
+### Decisão Adotada
+- **`RN12` (Janela de Foco):** classifica logs dos últimos 30 dias em 4 faixas locais (`MORNING` 06h–11h59, `AFTERNOON` 12h–17h59, `EVENING` 18h–22h59, `LATE_NIGHT` 23h–05h59); exige piso de **`15` revisões totais** e **`5` revisões na faixa**; elege a faixa de **maior taxa de retenção positiva (`rating >= 2`)**, desempatando por **menor latência média (`reviewDurationMs`)**, maior volume e ordem canônica.
+- **`RN11` (Multiplicador + Freio Suave):** progressão por *streak* (`<3d: 1.0x`, `>=3d: 1.25x`, `>=7d: 1.5x`, `>=14d: 1.75x`, `>=30d: 2.0x`) somada a `+0.25x` na Janela de Foco (`evaluateFocusWindowFromLogs` / `resolveBestFocusBand`). Ao atingir/ultrapassar `maxDailyReviews` (`isFatiguedReview = true`), `computeEffectiveMultiplier` retorna `1.0x` (sem bônus extra) e `CrammingAlertBanner` orienta o descanso sem bloquear revisões e sem tocar em `RN13`.
+- **Consistência em 28 dias (`RF06`):** `metDailyGoal` reflete hábito diário ativo (`>= 1` revisão no ciclo lógico), alinhado a `StudyService.resolveStreak`.
+
+### Justificativa Técnica e Pedagógica (ABNT)
+- Reforça o hábito consistente em detrimento do estudo massivo de véspera (*cramming*), unindo gatilho/capacidade do Modelo de Fogg (FOGG, 2009), superioridade da prática distribuída (DUNLOSKY et al., 2013), autonomia sem punição vazia PBL (RYAN; DECI, 2000) e calibração de desempenho por latência cognitiva (BJORK, 1994).
+- Cumpre `RNF04` utilizando estritamente os índices compostos já existentes e mantendo toda matemática no servidor (SSOT / *Dumb Terminal*).
+
+### Trade-offs e Subsídio para Tese/Apresentação
+- **Trade-off:** o cálculo on-the-fly em `StudyAnalyticsService` escala linearmente com os logs da janela de 30–90 dias por usuário; totalmente confortável no escopo acadêmico/individual e facilmente cacheável ou materializável no futuro sem alterar contratos GraphQL.
+
+### Arquivos-Chave
+- `api-srs-backend/src/common/constants/domain.constants.ts`
+- `api-srs-backend/src/common/services/rollover.service.ts`
+- `api-srs-backend/src/study/models/focus-window-band.enum.ts`
+- `api-srs-backend/src/study/models/study-analytics.model.ts`
+- `api-srs-backend/src/study/study-analytics.helpers.ts`
+- `api-srs-backend/src/study/study-analytics.service.ts`
+- `api-srs-backend/src/study/study.service.ts`
+- `api-srs-backend/src/study/study.resolver.ts`
+- `web-srs-frontend/src/components/analytics/CrammingAlertBanner.tsx`
+
+---
+
+## ADR-12 — Microcopy Afetivo Dinâmico (`UI06`) via Telemetria Retrocompatível em `ReviewResult`
+
+### Contexto
+Ao concluir uma sessão em `StudySession.tsx` ou `ChaosStudyPage.tsx`, o cliente precisava exibir imediatamente uma mensagem calibrada ao percentual real da meta diária (`<50%`, `50–80%`, `80–100%`, `>100%` ou estado neutro `IDLE`) sem disparar nova query de analytics com estado de carregamento perceptível no fim da fila (`UI04`).
+
+### Opções Avaliadas
+1. **Consultar `studyAnalytics` ao entrar no estado vazio pós-sessão:** introduziria latência extra ou *flash* de texto genérico antes de receber os números do servidor.
+2. **Estender `ReviewResult` de forma retrocompatível:** devolver `todayReviewCount`, `maxDailyReviews`, `appliedMultiplier` e `isFatiguedReview` na própria resposta de `submitReview`.
+
+### Decisão Adotada
+Estender `ReviewResult` em `api-srs-backend/src/study/models/review-result.model.ts` com os 4 campos retrocompatíveis e derivar o feedback no frontend por meio das funções puras de `web-srs-frontend/src/domain/studyFeedback.ts` (`getPostSessionFeedback`, incluindo `formatShortDatePtBr` via `split("-")` imune a deslocamento de fuso horário), renderizado por `PostSessionFeedback.tsx` em ambos os modos de estudo (`STANDARD` e `CHAOS`). Em `useStudyEngine.ts`, a telemetria é vinculada ao `sessionKey` via estado derivado sem `setState` dentro de `useEffect`, em conformidade com React 19 e `eslint-plugin-react-hooks`.
+
+### Justificativa Técnica e Pedagógica (ABNT)
+- Conecta o desfecho emocional imediato à autoeficácia do estudante (RYAN; DECI, 2000), usando validação positiva na faixa saudável (`<50%` a `100%`) e humor empático com alerta de sobrecarga acima de `100%` sem gerar ansiedade ou distração no meio das revisões (MAYER, 2001).
+
+### Trade-offs e Subsídio para Tese/Apresentação
+- **Trade-off:** se o estudante abrir uma fila já vazia (`0` revisões realizadas naquela sessão), `PostSessionFeedback` exibe intencionalmente o estado neutro `IDLE` preservando latência zero; a visão completa do dia permanece sempre disponível em `/stats`.
+
+### Arquivos-Chave
+- `api-srs-backend/src/study/models/review-result.model.ts`
+- `api-srs-backend/src/study/study.service.ts`
+- `web-srs-frontend/src/domain/studyFeedback.ts`
+- `web-srs-frontend/src/hooks/useStudyEngine.ts`
+- `web-srs-frontend/src/components/PostSessionFeedback.tsx`
+- `web-srs-frontend/src/pages/StudySession.tsx`
+- `web-srs-frontend/src/pages/ChaosStudyPage.tsx`
+
+---
+
 ## Checklist Rápido para Redação de `Tese.docx` e Defesa à Banca
 
 - **Metodologia (Seção 5.2 de `Tese.docx`):** substituir referência a piloto online com voluntários pela validação determinística local (seed FSRS-6 de 75 dias + Jest + Vitest + Playwright), citando conformidade LGPD e reprodutibilidade científica (**ADR-01**).
 - **Coerência Pedagógica do Caminho 1 (`RN09`/`RN10`):** explicar por que cartões resetados (`RN02`) ou reativados pós-*Leech* (`RN07`) em `CardState.NEW` também são suspensos em dias de fadiga/consolidação, mantendo 100% da Fase 1 em dias normais (**ADR-05**).
-- **Eficiência e SSOT no Banco (`RNF04`):** destacar a agregação `groupBy(['rating', 'isFatiguedReview'])` (máximo 8 linhas retornadas via índice composto) servindo simultaneamente `StudyService` e `DeckService` (**ADR-03**).
-- **Robustez Temporal (`RN06`/`RN09`/`RN10`):** mostrar a solução de ancoragem ao meio-dia IANA contra bugs de Horário de Verão (DST) unificada entre política diária e cálculo de *streak* (**ADR-06**).
+- **Eficiência e SSOT no Banco (`RNF04`):** destacar a agregação `groupBy(['rating', 'isFatiguedReview'])` (máximo 8 linhas retornadas via índice composto) servindo `StudyService` e `DeckService` (**ADR-03**), bem como o dashboard `StudyAnalyticsService` operando **sem migrations extras** sobre os índices compostos existentes (**ADR-11**).
+- **Robustez Temporal (`RN06`/`RN09`/`RN10`/`RN12`):** mostrar a solução de ancoragem ao meio-dia IANA contra bugs de Horário de Verão (DST) unificada entre política diária, cálculo de *streak* e janelas históricas/futuras (`RolloverService`) (**ADR-06**, **ADR-11**).
 - **Prática Intercalada no Modo Chaos (`RF09`/`RN05`):** enfatizar a ocultação do nome do baralho na frente do cartão (`BJORK, 1994`; `DUNLOSKY et al., 2013`), o badge SSOT compartilhado e a prevenção de cartões fantasmas no Apollo Cache (**ADR-07**, **ADR-08**).
-- **Atenção para o Sprint 2 (`RF06`):** o bundle de produção do frontend encontra-se em `~1,14 MB`; planejar *code-splitting* via `React.lazy` antes de acoplar bibliotecas de gráficos do Dashboard de Estatísticas (`RF06`).
+- **Visualização Analítica, Bundle e Design Comportamental (`RF06`/`RN11`/`RN12`/`UI06`):** argumentar sobre gráficos SVG nativos em 100% Flexbox (`UI01`), redução do chunk inicial de `~1,14 MB` para `332,19 kB` via `React.lazy` (**ADR-09**, **ADR-10**), detecção empírica da Janela de Foco por retenção + latência (**ADR-11**) e microcopy afetivo sem gamificação punitiva (**ADR-11**, **ADR-12**).
