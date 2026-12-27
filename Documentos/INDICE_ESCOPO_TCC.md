@@ -5,7 +5,7 @@ Instituição: Universidade Vila Velha (UVV) — Sistemas de Informação
 Autor: Bruno Santos Trindade
 Orientador: Prof. Renato Sousa Botacim
 Título (TCC I): Desenvolvimento de uma aplicação web baseada em flashcards, recuperação ativa e repetição espaçada utilizando o motor estocástico FSRS
-Última consolidação: 2026-12-12
+Última consolidação: 2026-12-27
 ---
 
 Este documento conecta a documentação técnica versionada no repositório (`d:\code\srs-flashcards-app\`) ao acervo acadêmico mestre (`D:\Documentos - TCC\`), estabelecendo a fronteira oficial entre **Fase 1 (TCC I — Concluída/Estável)**, **Fase 2 (TCC II — Ativa)** e **Fase 3 (Negócio — Stand By)**.
@@ -24,6 +24,7 @@ Este documento conecta a documentação técnica versionada no repositório (`d:
 7. `Documentos/Documento 04_Arquitetura de Software e Estrutura de Repositório.md` — Topologia de pastas e padrões arquiteturais.
 8. `Documentos/Documento 05_Modelagem de Dados e Integrações (Prisma & PostgreSQL).md` — Modelagem relacional, FSRS, LGPD e índices.
 9. `Documentos/Documento 06_Gems, Prompts e Material de Referência.md` — Personas/Gems, biblioteca de prompts e referências ABNT.
+10. `Documentos/DECISOES_ARQUITETURAIS_TCC2.md` — Diário de decisões arquiteturais e pedagógicas (ADRs) da Fase 2 (TCC II) para rastreabilidade técnica, redação da monografia (`Tese.docx`) e defesa.
 
 ### B. Acervo acadêmico mestre externo (`D:\Documentos - TCC\`) — *Consulta sob demanda (fora do Git)*
 - `01_Gestao/` — Cronograma UVV TCC I (`2026/1`), formulários de acompanhamento (Anexo B) e questionário de pesquisa do orientador (`Formulário Professor Renato.docx`).
@@ -54,8 +55,8 @@ Este documento conecta a documentação técnica versionada no repositório (`d:
 | **UI01–UI05** | Flexbox estrito sem CSS Grid (`UI01`), Ancoragem estática superior clara (`UI02`), Fluxo mínimo na revisão (`UI03`), Atalhos de teclado Espaço/Enter + 1–4 (`UI04`), Curadoria visual / preview AST (`UI05`) | `Levantamento de Requisitos.docx` / `Doc 02` |
 
 ### Fase 2 / TCC 2 — **ESCOPO ATIVO (ABERTO EM 12/12/2026)**
-- **Sprint 1 (Em andamento):** **RF09** (Interface e fluxo completo do Modo Chaos, visível também no mobile com contagem), **RN09** (Modulação de cartões novos por fadiga no dia anterior: `isFatiguedReview = true` ou ≥ 40% de erro `rating = 1` em ≥ 10 revisões) e **RN10** (Dia de Consolidação rígido sistêmico: Domingo `[0]`).
-- **Sprint 2 (Planejado):** **RF06** (Dashboard de Estatísticas/gráficos), **RN11** (Multiplicador de consistência), **RN12** (Janela de Foco) e **UI06** (Microcopy afetivo dinâmico).
+- **Sprint 1 (Concluído em `13/12/2026` · Higiene em `27/12/2026`):** **RF09** (Interface e fluxo completo do Modo Chaos, visível também no mobile com contagem), **RN09** (Modulação de cartões novos por fadiga no dia anterior: `isFatiguedReview = true` ou ≥ 40% de erro `rating = 1` em ≥ 10 revisões) e **RN10** (Dia de Consolidação rígido sistêmico: Domingo `[0]`), aplicando o **Caminho 1** (suspensão unificada de `CardState.NEW` sob fadiga/consolidação, preservando 100% da Fase 1 em dias normais). *(Commits: `6c7af2a`, `56cfd06`, `3ef5426`, `052a03c`).*
+- **Sprint 2 (Próximo em fila):** **RF06** (Dashboard de Estatísticas/gráficos — atenção prévia a *code-splitting* `React.lazy` no bundle frontend), **RN11** (Multiplicador de consistência), **RN12** (Janela de Foco) e **UI06** (Microcopy afetivo dinâmico).
 - **Sprint 3 (Planejado):** **RF11** (Upload e Renderização Multimídia) e **RF12** (Importação CSV em blocos de 50).
 - **Sprint 4 (Planejado):** **RNF07** (PWA Offline / IndexedDB com sync append-only idempotente) e **RN04** (Notificações Web Push VAPID + `@nestjs/schedule`, movida da Fase 1 para Fase 2 em 23/11/2026).
 
@@ -77,11 +78,16 @@ Este documento conecta a documentação técnica versionada no repositório (`d:
 
 ---
 
-## 4. Base de Preparação, Abertura Formal e Decisões do TCC II (12/12/2026)
+## 4. Base de Preparação, Entregas e Decisões do TCC II (12/12/2026 – 27/12/2026)
 
-> *(Governança atualizada em 12/12/2026: **Fase 2 / TCC II oficialmente aberta** para execução por Sprints; **Fase 3 / Negócio permanece em Stand By**.)*
+> *(Governança atualizada em 27/12/2026: **Fase 2 / TCC II ativa**, **Sprint 1 concluído e higienizado**, **Sprint 2 próximo em fila**; **Fase 3 / Negócio permanece em Stand By**.)*
 
 1. **Engenharia, DX, Cobertura, Seed e E2E Automatizado:** concluídos orquestrador na raiz (`npm run check`, `npm run dev`, `npm run test:front:cov`), alinhamento estrito de lint/formatação (`no-explicit-any: error` também no backend, `eslint-config-prettier`, Prettier dual-quote), Husky + `lint-staged`, CI no GitHub Actions em `@v5` (Node 24, 0 warnings), cobertura Vitest filtrada em `80,11%` Stmts / `83,57%` Lines (`59` testes + `1 todo`), refetch seletivo no Apollo Client v4 sem warnings, gerador determinístico FSRS-6 (`api-srs-backend/prisma/seed.ts`, 75 dias) e suíte E2E Playwright no Chromium (`5/5` testes + job paralelo `e2e` no CI).
 2. **Estratégia de Validação no TCC II (sem estudo piloto online):** decidido não conduzir estudo piloto online com voluntários reais em produção; a validação utilizará a massa determinística do `prisma/seed.ts` e as suítes automatizadas (Jest, Vitest e Playwright), devendo a redação da Seção 5.2 de `Tese.docx` ser ajustada quando iniciar a escrita do TCC II.
 3. **Parâmetros fechados do Sprint 1 (`RF09` / `RN09` / `RN10`):** Modo Chaos visível também no mobile com badge de contagem; `RN09` ativa quando o dia lógico anterior apresentar ≥ 1 log com `isFatiguedReview = true` ou taxa de erro (`rating = 1`) ≥ 40% com mínimo de 10 revisões; `RN10` fixa **Domingo (`[0]`)** sistemicamente em `domain.constants.ts` (sem migration).
 4. **Notificações (`RN04`) e Stack TypeScript:** definido **Web Push (VAPID)** sobre o Service Worker do PWA (`RNF07`) como canal oficial para `RN04` (dispensando e-mail/SMTP) e mantido temporariamente o pareamento TypeScript `5.9.3` (backend) / `6.0.3` (frontend).
+5. **Entrega do Sprint 1 e Higiene Pré-Sprint 2 (27/12/2026):**
+   - **Sprint 1 concluído (`6c7af2a`, `56cfd06`):** `DailyStudyPolicyService` em `CommonModule` (`groupBy` de até 8 linhas + Caminho 1 unificado entre `StudyService` e `DeckService`), `RolloverService.getStudyCycleContext` imune a DST, query `dailyStudyPolicy`, `chaosStudyQueue` com `isPublished: true` e grampo `1..100`, `studyMode` em `submitReview`, `StudyPolicyBanner` no Dashboard e DeckDetails, botão Modo Caos com `chaos-due-badge` no Header (desktop/mobile) e rota `/study/chaos` reutilizando `useStudyQueueController`.
+   - **Higiene Pré-Sprint 2 (`3ef5426`, `052a03c`):** extração de `createApolloCache()` em `web-srs-frontend/src/lib/apolloCache.ts` com `replaceDeduplicating` (prevenção de cartões fantasmas entre Modo Padrão e Modo Caos), proteção otimista de `dueCardsCount` em `useCreateFlashcardModal.ts`, remoção do enum órfão `card-state.enum.ts` e alinhamento de `StudyService.resolveStreak` ao contexto temporal imune a DST do `RolloverService`.
+   - **Estado verificado das suítes (`27/12/2026`):** Backend com **10/10 suítes unitárias Jest (`75/75`)** + **1/1 suíte E2E GraphQL (`4/4`)**; Frontend com **21/21 suítes ativas Vitest (`74` testes ativos + `1 todo` Stand By)** e **7/7 testes Playwright E2E (Chromium)**; `npm run check` (`lint`, `typecheck`, `test`, `build`) limpo *(bundle frontend em `~1,14 MB`, anotado para code-splitting via `React.lazy` no Sprint 2 antes de `RF06`)*.
+   - **Governança documental (SSOT):** criado `Documentos/DECISOES_ARQUITETURAIS_TCC2.md` (`ADR-01` a `ADR-08`) e consolidado este índice como **SSOT único do andamento por Sprint**.
