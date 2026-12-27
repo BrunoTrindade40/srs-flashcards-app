@@ -344,7 +344,10 @@ describe('StudyService — Leech Protection (RN07) em submitReview', () => {
     reviewLog: { count: jest.Mock; findFirst: jest.Mock; create: jest.Mock };
     $transaction: jest.Mock;
   };
-  let mockRollover: { getStudyDayBounds: jest.Mock };
+  let mockRollover: {
+    getStudyDayBounds: jest.Mock;
+    getStudyCycleContext: jest.Mock;
+  };
   let mockDailyStudyPolicy: { evaluateForUser: jest.Mock };
   let service: StudyService;
 
@@ -378,10 +381,21 @@ describe('StudyService — Leech Protection (RN07) em submitReview', () => {
       $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
     };
 
+    const todayBounds = {
+      start: new Date('2026-11-26T07:00:00.000Z'),
+      end: new Date('2026-11-27T06:59:59.999Z'),
+    };
+    const yesterdayBounds = {
+      start: new Date('2026-11-25T07:00:00.000Z'),
+      end: new Date('2026-11-26T06:59:59.999Z'),
+    };
+
     mockRollover = {
-      getStudyDayBounds: jest.fn().mockReturnValue({
-        start: new Date('2026-11-26T07:00:00.000Z'),
-        end: new Date('2026-11-27T06:59:59.999Z'),
+      getStudyDayBounds: jest.fn().mockReturnValue(todayBounds),
+      getStudyCycleContext: jest.fn().mockReturnValue({
+        todayBounds,
+        yesterdayBounds,
+        logicalWeekday: 4,
       }),
     };
 
@@ -478,7 +492,10 @@ describe('StudyService — Telemetria Defensiva, Fadiga (RN08) e Streak', () => 
     reviewLog: { count: jest.Mock; findFirst: jest.Mock; create: jest.Mock };
     $transaction: jest.Mock;
   };
-  let mockRollover: { getStudyDayBounds: jest.Mock };
+  let mockRollover: {
+    getStudyDayBounds: jest.Mock;
+    getStudyCycleContext: jest.Mock;
+  };
   let mockDailyStudyPolicy: { evaluateForUser: jest.Mock };
   let service: StudyService;
 
@@ -513,10 +530,21 @@ describe('StudyService — Telemetria Defensiva, Fadiga (RN08) e Streak', () => 
       $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
     };
 
+    const todayBounds = {
+      start: new Date('2026-11-26T07:00:00.000Z'),
+      end: new Date('2026-11-27T06:59:59.999Z'),
+    };
+    const yesterdayBounds = {
+      start: new Date('2026-11-25T07:00:00.000Z'),
+      end: new Date('2026-11-26T06:59:59.999Z'),
+    };
+
     mockRollover = {
-      getStudyDayBounds: jest.fn().mockReturnValue({
-        start: new Date('2026-11-26T07:00:00.000Z'),
-        end: new Date('2026-11-27T06:59:59.999Z'),
+      getStudyDayBounds: jest.fn().mockReturnValue(todayBounds),
+      getStudyCycleContext: jest.fn().mockReturnValue({
+        todayBounds,
+        yesterdayBounds,
+        logicalWeekday: 4,
       }),
     };
 
@@ -627,6 +655,40 @@ describe('StudyService — Telemetria Defensiva, Fadiga (RN08) e Streak', () => 
     });
   });
 
+  it('deve usar yesterdayBounds.start de getStudyCycleContext no resolveStreak mantendo imunidade a DST (25h)', async () => {
+    // Simula fim do Horário de Verão em America/New_York (01/11/2026):
+    // hoje iniciou às 09:00Z (-05:00) e ontem iniciou às 08:00Z (-04:00) -> ciclo de 25h.
+    const dstTodayStart = new Date('2026-11-01T09:00:00.000Z');
+    const dstYesterdayStart = new Date('2026-10-31T08:00:00.000Z');
+
+    mockRollover.getStudyCycleContext.mockReturnValueOnce({
+      todayBounds: {
+        start: dstTodayStart,
+        end: new Date('2026-11-02T08:59:59.999Z'),
+      },
+      yesterdayBounds: {
+        start: dstYesterdayStart,
+        end: new Date('2026-11-01T08:59:59.999Z'),
+      },
+      logicalWeekday: 0,
+    });
+
+    mockPrisma.reviewLog.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'log-dst-yesterday' });
+
+    await service.submitReview(userId, flashcardId, 3, 2000);
+
+    const findFirstCalls = mockPrisma.reviewLog.findFirst.mock
+      .calls as unknown[][];
+    const yesterdayQueryArgs = findFirstCalls[1]?.[0] as {
+      where: { createdAt: { gte: Date; lt: Date } };
+    };
+
+    expect(yesterdayQueryArgs.where.createdAt.gte).toEqual(dstYesterdayStart);
+    expect(yesterdayQueryArgs.where.createdAt.lt).toEqual(dstTodayStart);
+  });
+
   it('deve rejeitar com ForbiddenException antes de tocar no banco quando rating estiver fora de 1..4', async () => {
     await expect(
       service.submitReview(userId, flashcardId, 5, 1500),
@@ -661,7 +723,10 @@ describe('StudyService — Progressão FSRS-6 e learningSteps (RN03)', () => {
     reviewLog: { count: jest.Mock; findFirst: jest.Mock; create: jest.Mock };
     $transaction: jest.Mock;
   };
-  let mockRollover: { getStudyDayBounds: jest.Mock };
+  let mockRollover: {
+    getStudyDayBounds: jest.Mock;
+    getStudyCycleContext: jest.Mock;
+  };
   let mockDailyStudyPolicy: { evaluateForUser: jest.Mock };
   let service: StudyService;
 
@@ -695,10 +760,21 @@ describe('StudyService — Progressão FSRS-6 e learningSteps (RN03)', () => {
       $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
     };
 
+    const todayBounds = {
+      start: new Date('2026-11-27T07:00:00.000Z'),
+      end: new Date('2026-11-28T06:59:59.999Z'),
+    };
+    const yesterdayBounds = {
+      start: new Date('2026-11-26T07:00:00.000Z'),
+      end: new Date('2026-11-27T06:59:59.999Z'),
+    };
+
     mockRollover = {
-      getStudyDayBounds: jest.fn().mockReturnValue({
-        start: new Date('2026-11-27T07:00:00.000Z'),
-        end: new Date('2026-11-28T06:59:59.999Z'),
+      getStudyDayBounds: jest.fn().mockReturnValue(todayBounds),
+      getStudyCycleContext: jest.fn().mockReturnValue({
+        todayBounds,
+        yesterdayBounds,
+        logicalWeekday: 5,
       }),
     };
 
@@ -803,7 +879,10 @@ describe('StudyService — Modo Chaos (RF09 / RN05)', () => {
     reviewLog: { count: jest.Mock; findFirst: jest.Mock; create: jest.Mock };
     $transaction: jest.Mock;
   };
-  let mockRollover: { getStudyDayBounds: jest.Mock };
+  let mockRollover: {
+    getStudyDayBounds: jest.Mock;
+    getStudyCycleContext: jest.Mock;
+  };
   let mockDailyStudyPolicy: { evaluateForUser: jest.Mock };
   let service: StudyService;
 
@@ -838,10 +917,21 @@ describe('StudyService — Modo Chaos (RF09 / RN05)', () => {
       $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
     };
 
+    const todayBounds = {
+      start: todayStart,
+      end: rolloverThreshold,
+    };
+    const yesterdayBounds = {
+      start: new Date('2026-11-26T07:00:00.000Z'),
+      end: new Date('2026-11-27T06:59:59.999Z'),
+    };
+
     mockRollover = {
-      getStudyDayBounds: jest.fn().mockReturnValue({
-        start: todayStart,
-        end: rolloverThreshold,
+      getStudyDayBounds: jest.fn().mockReturnValue(todayBounds),
+      getStudyCycleContext: jest.fn().mockReturnValue({
+        todayBounds,
+        yesterdayBounds,
+        logicalWeekday: 5,
       }),
     };
 

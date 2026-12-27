@@ -305,16 +305,21 @@ export class StudyService {
     const userTz = userRecord?.timezone ?? DEFAULT_TIMEZONE;
     const userRolloverTime =
       userRecord?.dailyRolloverTime ?? DEFAULT_ROLLOVER_TIME;
-    const { start: todayStart } = this.rolloverService.getStudyDayBounds(
-      userTz,
-      userRolloverTime,
-    );
+    // RN06 / RN11: usa o contexto completo imune a DST para alinhar o cálculo de streak
+    // exatamente à mesma janela lógica de "ontem" adotada pelo DailyStudyPolicyService.
+    const { todayBounds, yesterdayBounds } =
+      this.rolloverService.getStudyCycleContext(userTz, userRolloverTime);
 
     // 2. 🔵 SUGESTÃO APLICADA: Delegação de I/O em paralelo para otimização de latência
     const [streakData, todayReviewCount] = await Promise.all([
-      this.resolveStreak(userId, userRecord, todayStart),
+      this.resolveStreak(
+        userId,
+        userRecord,
+        todayBounds.start,
+        yesterdayBounds.start,
+      ),
       this.prisma.reviewLog.count({
-        where: { userId, createdAt: { gte: todayStart } },
+        where: { userId, createdAt: { gte: todayBounds.start } },
       }),
     ]);
 
@@ -497,6 +502,7 @@ export class StudyService {
     userId: string,
     userRecord: StreakUserRecord | null,
     todayStart: Date,
+    yesterdayStart: Date,
   ): Promise<StreakDataPayload> {
     let current = userRecord?.currentStreak ?? 0;
     let longest = userRecord?.longestStreak ?? 0;
@@ -509,9 +515,7 @@ export class StudyService {
 
     if (!hasStudiedToday) {
       isFirstStudyOfDay = true;
-      const yesterdayStart = new Date(
-        todayStart.getTime() - 24 * 60 * 60 * 1000,
-      );
+      // Utiliza `yesterdayStart` vindo do RolloverService (imune a DST) em vez de subtrair 86.400.000 ms
       const hasStudiedYesterday = await this.prisma.reviewLog.findFirst({
         where: { userId, createdAt: { gte: yesterdayStart, lt: todayStart } },
         select: { id: true },
