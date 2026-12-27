@@ -20,14 +20,15 @@ test.describe("Sprint 1 — Modo Chaos e Modulação Cognitiva (RF09 / RN05 / RN
     await chaosButton.click();
     await page.waitForURL("**/study/chaos");
 
-    // UI02: StudyHeader branco estático e selo Modo Caos
-    const studyHeaderBg = await page
-      .locator("header")
-      .first()
-      .evaluate((el) => window.getComputedStyle(el).backgroundColor);
-    expect(studyHeaderBg).toBe("rgb(255, 255, 255)");
+    // Aguarda o chunk lazy + useSuspenseQuery montarem a rota antes de inspecionar o StudyHeader
     await expect(page.getByText("Modo Caos", { exact: true })).toBeVisible();
     await expect(page.getByText(/Restam\s+1/i)).toBeVisible();
+
+    // UI02: StudyHeader branco estático e selo Modo Caos
+    await expect(page.locator("header").first()).toHaveCSS(
+      "background-color",
+      "rgb(255, 255, 255)",
+    );
 
     // UI01: zero CSS Grid dentro da rota /study/chaos
     const gridCount = await page.evaluate(() => {
@@ -48,7 +49,8 @@ test.describe("Sprint 1 — Modo Chaos e Modulação Cognitiva (RF09 / RN05 / RN
     await expect(
       page.getByRole("heading", { name: "Modo Caos concluído!" }),
     ).toBeVisible();
-    expect(state.submittedReviews).toHaveLength(1);
+    // Aguarda a mutation assíncrona pós-Optimistic UI alcançar o mock do backend
+    await expect.poll(() => state.submittedReviews.length).toBe(1);
     expect(state.submittedReviews[0]?.studyMode).toBe("CHAOS");
 
     // Escape no Empty State devolve ao Dashboard e botão Modo Caos passa a 0 (desabilitado)

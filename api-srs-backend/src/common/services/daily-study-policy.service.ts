@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { CardState, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
-  ANONYMIZED_PAYLOAD,
+  ANONYMIZED_CONTENT_MARKERS,
   CONSOLIDATION_WEEKDAYS,
   DEFAULT_ROLLOVER_TIME,
   DEFAULT_TIMEZONE,
@@ -63,7 +63,7 @@ export const buildChaosQueueWhere = (
   due: { lte: rolloverThreshold },
   state: { notIn: [CardState.NEW, CardState.SUSPENDED] },
   flashcard: {
-    frontContent: { not: ANONYMIZED_PAYLOAD },
+    frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
     isPublished: true,
     deck: {
       isArchived: false,

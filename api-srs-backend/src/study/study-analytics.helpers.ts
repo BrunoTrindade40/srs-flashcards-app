@@ -155,7 +155,12 @@ export const evaluateFocusWindowFromLogs = (
 
   const candidates: RankedBandCandidate[] = FOCUS_WINDOW_BAND_ORDER.map(
     (band) => {
-      const acc = accumulators.get(band)!;
+      const acc = accumulators.get(band) ?? {
+        reviewCount: 0,
+        passedCount: 0,
+        latencySum: 0,
+        latencyCount: 0,
+      };
       const exactRetentionRate =
         acc.reviewCount > 0 ? acc.passedCount / acc.reviewCount : 0;
       const retentionRatePercent =

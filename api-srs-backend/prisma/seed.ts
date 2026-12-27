@@ -108,7 +108,7 @@ const printDatasetReport = (
     `Fila nos baralhos ativos: atrasados=${String(summary.activeDueBuckets.overdue)} | hoje=${String(summary.activeDueBuckets.today)} | futuros=${String(summary.activeDueBuckets.future)} | novos=${String(summary.activeDueBuckets.newWithoutFsrs)} | suspensos=${String(summary.activeDueBuckets.suspended)}`,
   );
   console.log(
-    `Janela de Foco (RN12): Manhã=${String(summary.focusWindow.MORNING.accuracyPercent)}% (${String(summary.focusWindow.MORNING.avgLatencyMs)}ms) | Tarde=${String(summary.focusWindow.AFTERNOON.accuracyPercent)}% (${String(summary.focusWindow.AFTERNOON.avgLatencyMs)}ms) | Noite=${String(summary.focusWindow.LATE_NIGHT.accuracyPercent)}% (${String(summary.focusWindow.LATE_NIGHT.avgLatencyMs)}ms)`,
+    `Janela de Foco (RN12): Manhã=${String(summary.focusWindow.MORNING.accuracyPercent)}% (${String(summary.focusWindow.MORNING.avgLatencyMs)}ms) | Tarde=${String(summary.focusWindow.AFTERNOON.accuracyPercent)}% (${String(summary.focusWindow.AFTERNOON.avgLatencyMs)}ms) | Noite=${String(summary.focusWindow.EVENING.accuracyPercent)}% (${String(summary.focusWindow.EVENING.avgLatencyMs)}ms) | Madrugada=${String(summary.focusWindow.LATE_NIGHT.accuracyPercent)}% (${String(summary.focusWindow.LATE_NIGHT.avgLatencyMs)}ms)`,
   );
   console.log('');
 };

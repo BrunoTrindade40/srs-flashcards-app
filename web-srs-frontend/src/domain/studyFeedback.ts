@@ -72,6 +72,10 @@ export const getFocusWindowBandMeta = (
       return { label: "Noite", hoursLabel: "18h–22h59", icon: "🌆" };
     case "LATE_NIGHT":
       return { label: "Madrugada", hoursLabel: "23h–05h59", icon: "🌙" };
+    default: {
+      const _exhaustiveCheck: never = band;
+      return _exhaustiveCheck;
+    }
   }
 };
 
@@ -179,11 +183,15 @@ export const getCrammingAlertContent = (params: {
     return null;
   }
 
+  const isCurrentlyOverDailyGoal =
+    params.reviewedToday > params.maxDailyReviews;
+
   return {
     title: "Zona de Rendimento Decrescente (Anti-Cramming)",
     badgeLabel: "RN11 · Atenção Cognitiva",
-    description:
-      "Você superou 100% da sua meta diária recomendada. Estudar além da saturação gera falsas ilusões de competência e eleva a fadiga; o multiplicador de consistência recuou suavemente para proteger seu hábito.",
+    description: isCurrentlyOverDailyGoal
+      ? "Você superou 100% da sua meta diária recomendada. Estudar além da saturação gera falsas ilusões de competência e eleva a fadiga; o multiplicador de consistência recuou suavemente para proteger seu hábito."
+      : "Foram registradas revisões em zona de fadiga cognitiva neste ciclo diário. Mesmo após o ajuste da meta, o multiplicador de consistência permanece em 1.0x até a próxima virada para proteger a qualidade da retenção.",
     detailLine: `Revisões hoje: ${params.reviewedToday} de ${params.maxDailyReviews} · Multiplicador reduzido de ${params.baseMultiplier}x para 1.0x até a próxima virada diária.`,
   };
 };

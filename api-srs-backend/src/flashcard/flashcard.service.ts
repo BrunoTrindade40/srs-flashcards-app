@@ -5,7 +5,10 @@ import {
 } from '@nestjs/common';
 import { Flashcard as PrismaFlashcard, CardState } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ANONYMIZED_PAYLOAD } from '../common/constants/domain.constants';
+import {
+  ANONYMIZED_CONTENT_MARKERS,
+  ANONYMIZED_PAYLOAD,
+} from '../common/constants/domain.constants';
 import { CreateFlashcardInput } from './dto/create-flashcard.input';
 import { CreateFlashcardsBatchInput } from './dto/create-flashcards-batch.input';
 import { UpdateFlashcardInput } from './dto/update-flashcard.input';
@@ -96,7 +99,7 @@ export class FlashcardService {
     return this.prisma.flashcard.findMany({
       where: {
         deckId,
-        frontContent: { not: ANONYMIZED_PAYLOAD },
+        frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
       },
       orderBy: { createdAt: 'desc' },
       take: 1000,
@@ -122,7 +125,11 @@ export class FlashcardService {
       );
     }
 
-    if (existingCard.frontContent === ANONYMIZED_PAYLOAD) {
+    if (
+      ANONYMIZED_CONTENT_MARKERS.some(
+        (marker) => marker === existingCard.frontContent,
+      )
+    ) {
       throw new ForbiddenException(
         'Não é possível modificar um flashcard submetido à anonimização.',
       );
@@ -232,6 +239,7 @@ export class FlashcardService {
           sourceContext: null,
           imageUrl: null,
           audioUrl: null,
+          isPublished: false,
         },
       });
     });

@@ -33,8 +33,9 @@ export default tseslint.config(
         "warn",
         { allowConstantExport: true },
       ],
-      // 2. Garantia da Base de Conhecimento: Tolerância Zero a Any aplicada ao código autoral.
+      // 2. Garantia da Base de Conhecimento: Tolerância Zero a Any e `!` aplicada ao código autoral.
       "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/no-non-null-assertion": "error",
 
       // ----------------------------------------------------------------------
       // BLOQUEIO ARQUITETURAL - REGRA UI01 (Estrito Flexbox)

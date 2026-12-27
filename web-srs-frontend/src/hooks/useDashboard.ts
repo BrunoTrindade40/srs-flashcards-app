@@ -64,12 +64,14 @@ export function useDashboard() {
   const user = dataMe?.me ?? null;
   const streak = user?.currentStreak ?? 0;
 
-  // Consumo limpo da função pura de domínio para verificação de elegibilidade
-  const showStreakBonus = Boolean(user && checkStreakBonusEligibility(streak));
-
   const userName = user?.name ?? "Estudante";
   const dailyStudyPolicy = dataPolicy?.dailyStudyPolicy ?? null;
   const studyAnalytics = dataAnalytics?.studyAnalytics ?? null;
+  // Prioriza o SSOT do backend (`baseMultiplier > 1`) e usa fallback local apenas enquanto analytics carrega
+  const showStreakBonus =
+    studyAnalytics !== null
+      ? studyAnalytics.consistency.baseMultiplier > 1
+      : Boolean(user && checkStreakBonusEligibility(streak));
   const loading = loadingMe || loadingDecks;
   const error = errorMe || errorDecks || null;
 

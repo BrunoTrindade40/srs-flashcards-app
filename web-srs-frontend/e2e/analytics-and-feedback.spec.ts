@@ -29,11 +29,10 @@ test.describe("Sprint 2 — Estatísticas, Consistência, Janela de Foco e Micro
     await expect(page.getByTestId("focus-window-chart")).toBeVisible();
 
     // UI02: Header branco estático
-    const headerBg = await page
-      .locator("header")
-      .first()
-      .evaluate((el) => window.getComputedStyle(el).backgroundColor);
-    expect(headerBg).toBe("rgb(255, 255, 255)");
+    await expect(page.locator("header").first()).toHaveCSS(
+      "background-color",
+      "rgb(255, 255, 255)",
+    );
 
     // UI01: Zero CSS Grid em desktop
     const desktopGridCount = await page.evaluate(() => {

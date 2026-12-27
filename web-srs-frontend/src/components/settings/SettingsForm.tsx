@@ -2,7 +2,10 @@ import { useApolloClient, useMutation } from "@apollo/client/react";
 import React from "react";
 import { UPDATE_MY_SETTINGS } from "../../lib/graphql/settings";
 import { useToast } from "../../hooks/useToast";
-import { validateSettingsInput } from "../../domain/validators";
+import {
+  USER_SETTINGS_LIMITS,
+  validateSettingsInput,
+} from "../../domain/validators";
 // 🟢 CORRIGIDO: Eliminação do Type anônimo. Importação limpa do contrato estrutural.
 import type { SettingsFormProps } from "./SettingsForm.types";
 
@@ -118,8 +121,8 @@ export const SettingsForm: React.FC<SettingsFormProps> = ({
           type="number"
           name="dailyNewCardLimit"
           defaultValue={initialData.dailyNewCardLimit}
-          min="0"
-          max="500"
+          min={USER_SETTINGS_LIMITS.DAILY_NEW_MIN}
+          max={USER_SETTINGS_LIMITS.DAILY_NEW_MAX}
           required
           className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 text-sm focus:outline-none focus:border-amber-500 font-sans transition-colors"
         />
@@ -133,8 +136,8 @@ export const SettingsForm: React.FC<SettingsFormProps> = ({
           type="number"
           name="maxDailyReviews"
           defaultValue={initialData.maxDailyReviews}
-          min="10"
-          max="2000"
+          min={USER_SETTINGS_LIMITS.MAX_REVIEWS_MIN}
+          max={USER_SETTINGS_LIMITS.MAX_REVIEWS_MAX}
           required
           className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 text-sm focus:outline-none focus:border-amber-500 font-sans transition-colors"
         />

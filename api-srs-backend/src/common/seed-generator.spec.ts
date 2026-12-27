@@ -174,6 +174,7 @@ describe('SeedGenerator & CLI (Massa de dados TCC II)', () => {
     expect(dataset.summary.fatiguedReviewsYesterday).toBeGreaterThan(0);
     expect(dataset.userStats.currentStreak).toBe(9);
     expect(dataset.userStats.longestStreak).toBeGreaterThanOrEqual(18);
+    expect(dataset.summary.focusWindow.EVENING.reviews).toBeGreaterThan(0);
     expect(dataset.summary.focusWindow.MORNING.accuracyPercent).toBeGreaterThan(
       dataset.summary.focusWindow.LATE_NIGHT.accuracyPercent,
     );

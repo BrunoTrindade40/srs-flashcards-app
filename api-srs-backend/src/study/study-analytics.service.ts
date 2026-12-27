@@ -3,7 +3,7 @@ import { CardState, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   ANALYTICS_LIMITS,
-  ANONYMIZED_PAYLOAD,
+  ANONYMIZED_CONTENT_MARKERS,
   DEFAULT_ROLLOVER_TIME,
   DEFAULT_TIMEZONE,
   ENROLLMENT_STATUS,
@@ -60,7 +60,7 @@ const buildActiveForecastCardWhere = (
     in: [CardState.LEARNING, CardState.REVIEW, CardState.RELEARNING],
   },
   flashcard: {
-    frontContent: { not: ANONYMIZED_PAYLOAD },
+    frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
     isPublished: true,
     deck: {
       isArchived: false,
@@ -71,12 +71,70 @@ const buildActiveForecastCardWhere = (
   },
 });
 
+interface FocusWindowCacheEntry {
+  bestBand: FocusWindowBand | null;
+  expiresAtMs: number;
+}
+
 @Injectable()
 export class StudyAnalyticsService {
+  // Cache curto em memória (TTL de 5 min) para o hot path de `submitReview`.
+  // Evita consultar todos os logs de 30 dias e converter fusos a cada avaliação 1..4 (RNF04),
+  // invalidando naturalmente se o usuário alterar `timezone` ou `dailyRolloverTime` na chave.
+  private readonly focusWindowCache = new Map<string, FocusWindowCacheEntry>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly rolloverService: RolloverService,
   ) {}
+
+  /**
+   * Permite invalidar o cache da Janela de Foco para um usuário específico (ou todos),
+   * útil em testes automatizados e em futuras rotinas de reset de conta.
+   */
+  invalidateFocusWindowCache(userId?: string): void {
+    if (!userId) {
+      this.focusWindowCache.clear();
+      return;
+    }
+
+    const prefix = `${userId}:`;
+    for (const key of this.focusWindowCache.keys()) {
+      if (key.startsWith(prefix)) {
+        this.focusWindowCache.delete(key);
+      }
+    }
+  }
+
+  private buildFocusWindowCacheKey(
+    userId: string,
+    timezone: string,
+    rollover: string,
+  ): string {
+    return `${userId}:${timezone}:${rollover}`;
+  }
+
+  private setFocusWindowCache(
+    cacheKey: string,
+    bestBand: FocusWindowBand | null,
+    nowMs: number,
+  ): void {
+    if (
+      !this.focusWindowCache.has(cacheKey) &&
+      this.focusWindowCache.size >=
+        ANALYTICS_LIMITS.FOCUS_WINDOW_CACHE_MAX_ENTRIES
+    ) {
+      const oldestEntry = this.focusWindowCache.keys().next();
+      if (!oldestEntry.done) {
+        this.focusWindowCache.delete(oldestEntry.value);
+      }
+    }
+
+    this.focusWindowCache.set(cacheKey, {
+      bestBand,
+      expiresAtMs: nowMs + ANALYTICS_LIMITS.FOCUS_WINDOW_CACHE_TTL_MS,
+    });
+  }
 
   /**
    * RF06 + RN11 + RN12 + contrato de UI06:
@@ -260,6 +318,16 @@ export class StudyAnalyticsService {
       focusWindowLogs,
       currentBand,
     );
+    const cacheKey = this.buildFocusWindowCacheKey(
+      userId,
+      timezone,
+      dailyRolloverTime,
+    );
+    this.setFocusWindowCache(
+      cacheKey,
+      focusWindow.bestBand,
+      referenceDate.getTime(),
+    );
 
     const studiedInFocusWindowToday =
       focusWindow.bestBand !== null &&
@@ -272,9 +340,11 @@ export class StudyAnalyticsService {
         : 0;
     const isCrammingAlertActive = isOverDailyGoal || fatiguedReviewsToday > 0;
 
+    // Alinha o cálculo exibido em `/stats` à mesma regra em tempo real de `StudyService.submitReview`:
+    // o bônus `+0.25x` reflete se a janela ativa no momento coincide com a melhor faixa (`isCurrentlyInFocusWindow`).
     const multiplier = computeEffectiveMultiplier({
       streak: currentStreak,
-      isInFocusWindow: studiedInFocusWindowToday,
+      isInFocusWindow: focusWindow.isCurrentlyInFocusWindow,
       isCramming: isCrammingAlertActive,
     });
 
@@ -397,6 +467,15 @@ export class StudyAnalyticsService {
   ): Promise<FocusWindowBand | null> {
     const timezone = userTimezone?.trim() || DEFAULT_TIMEZONE;
     const rollover = dailyRolloverTime?.trim() || DEFAULT_ROLLOVER_TIME;
+    const nowMs = referenceDate.getTime();
+    const cacheKey = this.buildFocusWindowCacheKey(userId, timezone, rollover);
+    const cached = this.focusWindowCache.get(cacheKey);
+
+    // Só reutiliza o cache se ainda estiver dentro do TTL em relação a `referenceDate`
+    if (cached && cached.expiresAtMs > nowMs) {
+      return cached.bestBand;
+    }
+
     const focusRange = this.rolloverService.getStudyDayRangeBounds(
       timezone,
       rollover,
@@ -430,6 +509,9 @@ export class StudyAnalyticsService {
       this.rolloverService.getLocalHour(referenceDate, timezone),
     );
 
-    return evaluateFocusWindowFromLogs(samples, currentBand).bestBand;
+    const bestBand = evaluateFocusWindowFromLogs(samples, currentBand).bestBand;
+    this.setFocusWindowCache(cacheKey, bestBand, nowMs);
+
+    return bestBand;
   }
 }

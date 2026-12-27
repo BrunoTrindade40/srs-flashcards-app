@@ -102,7 +102,21 @@ describe("Domínio: studyFeedback (UI06 / RN11 / RN12)", () => {
     });
     expect(active).not.toBeNull();
     expect(active?.badgeLabel).toContain("RN11");
+    expect(active?.description).toContain("superou 100%");
     expect(active?.detailLine).toContain("108 de 100");
     expect(active?.detailLine).toContain("1.75x para 1.0x");
+
+    // Cenário pós-ajuste de meta: houve revisão sob fadiga antes do usuário elevar maxDailyReviews
+    const adjustedGoal = getCrammingAlertContent({
+      reviewedToday: 11,
+      maxDailyReviews: 100,
+      isCrammingAlertActive: true,
+      baseMultiplier: 1.75,
+    });
+    expect(adjustedGoal).not.toBeNull();
+    expect(adjustedGoal?.badgeLabel).toContain("RN11");
+    expect(adjustedGoal?.description).not.toContain("superou 100%");
+    expect(adjustedGoal?.description).toContain("zona de fadiga cognitiva");
+    expect(adjustedGoal?.detailLine).toContain("11 de 100");
   });
 });

@@ -96,12 +96,14 @@ test.describe("Gestão de Baralhos, Configurações e LGPD (RF02 / RN01 / RN06 /
       .click();
 
     await expect(page.getByText("Configurações atualizadas!")).toBeVisible();
-    expect(state.updatedSettings).toContainEqual(
-      expect.objectContaining({
-        dailyNewCardLimit: 15,
-        dailyRolloverTime: "03:30",
-      }),
-    );
+    await expect
+      .poll(() => state.updatedSettings)
+      .toContainEqual(
+        expect.objectContaining({
+          dailyNewCardLimit: 15,
+          dailyRolloverTime: "03:30",
+        }),
+      );
     expect(apolloRefetchWarnings).toEqual([]);
 
     // 3. Reabre Ajustes e aciona Zona de Perigo (RF15 / RNF08 — Anonimização Irreversível)

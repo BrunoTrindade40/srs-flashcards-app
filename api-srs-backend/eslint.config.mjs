@@ -25,8 +25,9 @@ export default [
   },
   {
     rules: {
-      // Tolerância zero a `any` (AGENTS.md §3 / Base Canônica §2), alinhada ao frontend
+      // Tolerância zero a `any` e non-null assertions `!` (Base Canônica §2), alinhada ao frontend
       '@typescript-eslint/no-explicit-any': 'error',
+      '@typescript-eslint/no-non-null-assertion': 'error',
       '@typescript-eslint/no-floating-promises': 'warn',
       '@typescript-eslint/no-unsafe-argument': 'warn',
       // A regra 'prettier/prettier' foi sumariamente eliminada daqui.

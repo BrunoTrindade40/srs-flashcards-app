@@ -37,11 +37,10 @@ test.describe("Autenticação, Redirecionamento e Invariantes Visuais (RF01 / RF
     expect(gridCount).toBe(0);
 
     // 4. Auditoria DOM em navegador real — UI02: Header estático claro (#FFFFFF)
-    const headerBg = await page
-      .locator("header")
-      .first()
-      .evaluate((el) => window.getComputedStyle(el).backgroundColor);
-    expect(headerBg).toBe("rgb(255, 255, 255)");
+    await expect(page.locator("header").first()).toHaveCSS(
+      "background-color",
+      "rgb(255, 255, 255)",
+    );
   });
 
   test("deve executar recuperação de senha e detectar link PASSWORD_RECOVERY via URL (RF16)", async ({

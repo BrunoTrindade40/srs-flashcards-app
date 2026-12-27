@@ -413,7 +413,12 @@ describe('GraphQL API (e2e — RF01 / RNF05 / RN01)', () => {
     expect(analytics).toBeDefined();
     expect(analytics?.todayProgress.reviewedToday).toBe(8);
     expect(analytics?.todayProgress.studiedInFocusWindowToday).toBe(true);
-    expect(analytics?.consistency.totalMultiplier).toBe(1.25);
+    // Alinhado ao StudyService.submitReview: em E2E com relógio real, o bônus +0.25x acompanha `isCurrentlyInFocusWindow`
+    const expectedFocusBonus = analytics?.focusWindow.isCurrentlyInFocusWindow
+      ? 0.25
+      : 0;
+    expect(analytics?.consistency.focusWindowBonus).toBe(expectedFocusBonus);
+    expect(analytics?.consistency.totalMultiplier).toBe(1 + expectedFocusBonus);
     expect(analytics?.consistency.dailyActivity).toHaveLength(28);
     expect(analytics?.retention.windowDays).toBe(14);
     expect(analytics?.retention.overallRetentionRatePercent).toBe(100);

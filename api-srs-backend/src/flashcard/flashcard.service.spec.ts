@@ -1,7 +1,11 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CardState } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { GEMINI_FLASHCARD_MODEL } from '../common/constants/domain.constants';
+import {
+  ANONYMIZED_PAYLOAD,
+  GEMINI_FLASHCARD_MODEL,
+  LGPD_ANONYMIZED_CONTENT,
+} from '../common/constants/domain.constants';
 import { FlashcardService } from './flashcard.service';
 
 describe('FlashcardService (Batch IA, UC16 & Leech RN07)', () => {
@@ -16,7 +20,11 @@ describe('FlashcardService (Batch IA, UC16 & Leech RN07)', () => {
       findUnique: jest.Mock;
       update: jest.Mock;
     };
-    cardFSRSData: { findUnique: jest.Mock; updateMany: jest.Mock };
+    cardFSRSData: {
+      findUnique: jest.Mock;
+      updateMany: jest.Mock;
+      deleteMany: jest.Mock;
+    };
     $transaction: jest.Mock;
   };
   let service: FlashcardService;
@@ -47,6 +55,7 @@ describe('FlashcardService (Batch IA, UC16 & Leech RN07)', () => {
       cardFSRSData: {
         findUnique: jest.fn().mockResolvedValue(null),
         updateMany: jest.fn(),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       $transaction: jest.fn(async (arg: unknown) => {
         if (Array.isArray(arg)) {
@@ -267,5 +276,50 @@ describe('FlashcardService (Batch IA, UC16 & Leech RN07)', () => {
 
     expect(mockPrisma.cardFSRSData.findUnique).not.toHaveBeenCalled();
     expect(mockPrisma.cardFSRSData.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('deve marcar isPublished=false ao anonimizar flashcard e bloquear edição com LGPD_ANONYMIZED_CONTENT', async () => {
+    mockPrisma.flashcard.findUnique.mockResolvedValueOnce({
+      id: cardId,
+      deckId,
+      frontContent: 'Pergunta pessoal',
+      backContent: 'Resposta pessoal',
+      deck: { creatorId: userId, isArchived: false },
+    });
+    mockPrisma.flashcard.update.mockResolvedValueOnce({
+      id: cardId,
+      frontContent: ANONYMIZED_PAYLOAD,
+      backContent: ANONYMIZED_PAYLOAD,
+      isPublished: false,
+    });
+
+    const anonymized = await service.anonymizeFlashcard(userId, cardId);
+    expect(anonymized.isPublished).toBe(false);
+    expect(mockPrisma.flashcard.update).toHaveBeenCalledWith({
+      where: { id: cardId },
+      data: {
+        frontContent: ANONYMIZED_PAYLOAD,
+        backContent: ANONYMIZED_PAYLOAD,
+        sourceContext: null,
+        imageUrl: null,
+        audioUrl: null,
+        isPublished: false,
+      },
+    });
+
+    mockPrisma.flashcard.findUnique.mockResolvedValueOnce({
+      id: cardId,
+      deckId,
+      frontContent: LGPD_ANONYMIZED_CONTENT,
+      backContent: LGPD_ANONYMIZED_CONTENT,
+      deck: { creatorId: userId, isArchived: false },
+    });
+
+    await expect(
+      service.updateFlashcard(userId, {
+        id: cardId,
+        frontContent: 'Tentativa de editar dado LGPD',
+      }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

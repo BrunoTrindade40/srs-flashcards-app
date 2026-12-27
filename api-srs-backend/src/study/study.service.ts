@@ -19,10 +19,11 @@ import {
 } from 'ts-fsrs';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  ANONYMIZED_PAYLOAD,
+  ANONYMIZED_CONTENT_MARKERS,
   CHAOS_QUEUE_LIMITS,
   DEFAULT_ROLLOVER_TIME,
   DEFAULT_TIMEZONE,
+  ENROLLMENT_STATUS,
 } from '../common/constants/domain.constants';
 import {
   buildChaosQueueWhere,
@@ -445,6 +446,10 @@ export class StudyService {
       );
   }
 
+  /**
+   * Valida autorização do estudante para submeter revisão: exige matrícula ativa,
+   * baralho não arquivado, cartão publicado e conteúdo não anonimizado.
+   */
   private async validateFlashcardAccess(
     flashcardId: string,
     userId: string,
@@ -452,12 +457,19 @@ export class StudyService {
     const flashcard = await this.prisma.flashcard.findFirst({
       where: {
         id: flashcardId,
-        deck: { enrollments: { some: { userId, status: 'ACTIVE' } } },
+        isPublished: true,
+        frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
+        deck: {
+          isArchived: false,
+          enrollments: {
+            some: { userId, status: ENROLLMENT_STATUS.ACTIVE },
+          },
+        },
       },
     });
     if (!flashcard)
       throw new ForbiddenException(
-        'Cartão não encontrado ou matrícula inativa.',
+        'Cartão não encontrado, arquivado, rascunho ou matrícula inativa.',
       );
   }
 
@@ -491,7 +503,7 @@ export class StudyService {
         },
         flashcard: {
           deckId,
-          frontContent: { not: ANONYMIZED_PAYLOAD },
+          frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
           isPublished: true,
         },
       },
@@ -517,7 +529,7 @@ export class StudyService {
     return this.prisma.flashcard.findMany({
       where: {
         deckId,
-        frontContent: { not: ANONYMIZED_PAYLOAD },
+        frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
         isPublished: true,
         fsrsData: { none: { userId } },
       },

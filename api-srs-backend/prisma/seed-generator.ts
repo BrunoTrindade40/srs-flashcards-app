@@ -11,6 +11,7 @@ import {
   State,
 } from 'ts-fsrs';
 import {
+  ANALYTICS_LIMITS,
   DEFAULT_ROLLOVER_TIME,
   DEFAULT_TIMEZONE,
   DEVICE_TYPE,
@@ -41,7 +42,8 @@ export const SEED_DECK_TITLES = [
   `${SEED_DECK_PREFIX} Baralho Arquivado (Referência)`,
 ] as const;
 
-export type FocusWindowBand = 'MORNING' | 'AFTERNOON' | 'LATE_NIGHT';
+export type FocusWindowBand =
+  'MORNING' | 'AFTERNOON' | 'EVENING' | 'LATE_NIGHT';
 
 type CardCampaignProfile =
   | 'NEW'
@@ -608,12 +610,15 @@ const buildActiveDaySet = (): Set<number> => {
 };
 
 const pickDayFocusBand = (dayOffset: number): FocusWindowBand => {
-  // Distribuição de sessões por faixa horária para evidenciar a Janela de Foco (RN12)
+  // Distribuição de sessões pelas 4 faixas horárias do Sprint 2 (RN12)
   if (dayOffset === 1 || dayOffset === 15) {
     return 'MORNING';
   }
   if (dayOffset % 5 === 0) {
     return 'LATE_NIGHT';
+  }
+  if (dayOffset % 4 === 0) {
+    return 'EVENING';
   }
   if (dayOffset % 3 === 0) {
     return 'AFTERNOON';
@@ -633,12 +638,15 @@ const buildSessionTimestamp = (
   // Somamos minutos sobre `dayStart` para permanecer dentro do mesmo dia lógico (RN06):
   // - MORNING (~08:15–10:15 quando rollover = 04:00) -> +255 a +375 min
   // - AFTERNOON (~14:15–16:15) -> +615 a +735 min
+  // - EVENING (~19:00–21:00) -> +900 a +1020 min
   // - LATE_NIGHT (~23:00–00:30) -> +1140 a +1230 min
   let offsetMinutes: number;
   if (band === 'MORNING') {
     offsetMinutes = randomInt(rng, 255, 375);
   } else if (band === 'AFTERNOON') {
     offsetMinutes = randomInt(rng, 615, 735);
+  } else if (band === 'EVENING') {
+    offsetMinutes = randomInt(rng, 900, 1020);
   } else {
     offsetMinutes = randomInt(rng, 1140, 1230);
   }
@@ -678,23 +686,33 @@ const pickProfileGrade = (
     return band === 'MORNING' && rng() < 0.35 ? Rating.Easy : Rating.Good;
   }
 
+  // Evita que cartões com perfil FUTURE atinjam acidentalmente o limiar de Leech (RN07),
+  // mantendo a suspensão exclusiva aos 2 cartões do perfil LEECH.
+  const canLapseWithoutLeech = fsrsCard.lapses < SEED_LEECH_THRESHOLD - 1;
   const roll = rng();
   if (band === 'MORNING') {
-    if (roll < 0.06) return Rating.Again;
+    if (roll < 0.06 && canLapseWithoutLeech) return Rating.Again;
     if (roll < 0.14) return Rating.Hard;
     if (roll < 0.75) return Rating.Good;
     return Rating.Easy;
   }
 
   if (band === 'AFTERNOON') {
-    if (roll < 0.16) return Rating.Again;
+    if (roll < 0.16 && canLapseWithoutLeech) return Rating.Again;
     if (roll < 0.34) return Rating.Hard;
     if (roll < 0.88) return Rating.Good;
     return Rating.Easy;
   }
 
+  if (band === 'EVENING') {
+    if (roll < 0.24 && canLapseWithoutLeech) return Rating.Again;
+    if (roll < 0.48) return Rating.Hard;
+    if (roll < 0.91) return Rating.Good;
+    return Rating.Easy;
+  }
+
   // LATE_NIGHT: maior incidência de esquecimentos e esforço
-  if (roll < 0.42) return Rating.Again;
+  if (roll < 0.42 && canLapseWithoutLeech) return Rating.Again;
   if (roll < 0.66) return Rating.Hard;
   if (roll < 0.94) return Rating.Good;
   return Rating.Easy;
@@ -703,6 +721,7 @@ const pickProfileGrade = (
 const pickLatencyMs = (band: FocusWindowBand, rng: () => number): number => {
   if (band === 'MORNING') return randomInt(rng, 2200, 6200);
   if (band === 'AFTERNOON') return randomInt(rng, 4500, 11500);
+  if (band === 'EVENING') return randomInt(rng, 6500, 13500);
   return randomInt(rng, 10500, 24000);
 };
 
@@ -861,6 +880,7 @@ export function generateSeedDataset(
   > = {
     MORNING: { reviews: 0, correct: 0, latencySum: 0 },
     AFTERNOON: { reviews: 0, correct: 0, latencySum: 0 },
+    EVENING: { reviews: 0, correct: 0, latencySum: 0 },
     LATE_NIGHT: { reviews: 0, correct: 0, latencySum: 0 },
   };
 
@@ -1299,7 +1319,9 @@ export function generateSeedDataset(
         }
       }
 
-      const isCorrect = draft.grade >= Rating.Good;
+      // Alinhado ao `StudyAnalyticsService` (RN12): apenas Rating 1 (Again) representa erro; 2..4 contam como retenção positiva.
+      const isCorrect =
+        Number(draft.grade) >= ANALYTICS_LIMITS.RETENTION_PASS_MIN_RATING;
       if (isCorrect) {
         sessionCorrect += 1;
       } else {
@@ -1471,6 +1493,7 @@ export function generateSeedDataset(
       focusWindow: {
         MORNING: toBandStats('MORNING'),
         AFTERNOON: toBandStats('AFTERNOON'),
+        EVENING: toBandStats('EVENING'),
         LATE_NIGHT: toBandStats('LATE_NIGHT'),
       },
     },

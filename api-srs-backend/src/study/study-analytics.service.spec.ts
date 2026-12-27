@@ -1,7 +1,7 @@
 import { CardState } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  ANONYMIZED_PAYLOAD,
+  ANONYMIZED_CONTENT_MARKERS,
   ENROLLMENT_STATUS,
 } from '../common/constants/domain.constants';
 import { RolloverService } from '../common/services/rollover.service';
@@ -245,7 +245,7 @@ describe('StudyAnalyticsService — Telemetria SSOT (RF06 / RN11 / RN12)', () =>
         where: {
           state: { in: CardState[] };
           flashcard: {
-            frontContent: { not: string };
+            frontContent: { notIn: string[] };
             isPublished: boolean;
             deck: {
               isArchived: boolean;
@@ -260,7 +260,9 @@ describe('StudyAnalyticsService — Telemetria SSOT (RF06 / RN11 / RN12)', () =>
       CardState.REVIEW,
       CardState.RELEARNING,
     ]);
-    expect(countWhere.flashcard.frontContent.not).toBe(ANONYMIZED_PAYLOAD);
+    expect(countWhere.flashcard.frontContent.notIn).toEqual([
+      ...ANONYMIZED_CONTENT_MARKERS,
+    ]);
     expect(countWhere.flashcard.isPublished).toBe(true);
     expect(countWhere.flashcard.deck.isArchived).toBe(false);
     expect(countWhere.flashcard.deck.enrollments.some).toEqual({
@@ -321,7 +323,7 @@ describe('StudyAnalyticsService — Telemetria SSOT (RF06 / RN11 / RN12)', () =>
     expect(analytics.consistency.totalMultiplier).toBe(1.0);
   });
 
-  it('deve resolver resolveBestFocusBand retornando a melhor faixa ou null quando insuficiente', async () => {
+  it('deve resolver resolveBestFocusBand retornando a melhor faixa ou null quando insuficiente e respeitar TTL do cache', async () => {
     const ref = new Date('2026-12-10T12:00:00.000Z');
     mockPrisma.reviewLog.findMany
       .mockResolvedValueOnce([])
@@ -341,6 +343,7 @@ describe('StudyAnalyticsService — Telemetria SSOT (RF06 / RN11 / RN12)', () =>
       '04:00',
       ref,
     );
+    service.invalidateFocusWindowCache(userId);
     const afternoonBest = await service.resolveBestFocusBand(
       userId,
       'America/Sao_Paulo',
@@ -350,5 +353,52 @@ describe('StudyAnalyticsService — Telemetria SSOT (RF06 / RN11 / RN12)', () =>
 
     expect(insufficient).toBeNull();
     expect(afternoonBest).toBe(FocusWindowBand.AFTERNOON);
+
+    // 2ª chamada dentro do TTL (5 min) reutiliza o cache sem consultar novamente o PostgreSQL
+    const cachedBest = await service.resolveBestFocusBand(
+      userId,
+      'America/Sao_Paulo',
+      '04:00',
+      new Date(ref.getTime() + 2 * 60_000),
+    );
+    expect(cachedBest).toBe(FocusWindowBand.AFTERNOON);
+    expect(mockPrisma.reviewLog.findMany).toHaveBeenCalledTimes(2);
+
+    // Após expirar os 5 minutos (> TTL), consulta o banco novamente
+    mockPrisma.reviewLog.findMany.mockResolvedValueOnce([]);
+    const refreshedAfterTtl = await service.resolveBestFocusBand(
+      userId,
+      'America/Sao_Paulo',
+      '04:00',
+      new Date(ref.getTime() + 6 * 60_000),
+    );
+    expect(refreshedAfterTtl).toBeNull();
+    expect(mockPrisma.reviewLog.findMany).toHaveBeenCalledTimes(3);
+  });
+
+  it('deve aplicar focusWindowBonus (+0.25x) em /stats mesmo antes da 1ª revisão do dia quando isCurrentlyInFocusWindow=true', async () => {
+    // 09:00 local (MORNING), sem revisões hoje, mas com histórico suficiente elegendo MORNING
+    const ref = new Date('2026-12-10T12:00:00.000Z');
+    const yesterdayMorningLogs = Array.from({ length: 16 }, (_, idx) => ({
+      createdAt: new Date(
+        `2026-12-09T12:${String(idx).padStart(2, '0')}:00.000Z`,
+      ),
+      rating: 4,
+      reviewDurationMs: 2900,
+      isFatiguedReview: false,
+    }));
+
+    mockPrisma.reviewLog.findMany.mockResolvedValueOnce(yesterdayMorningLogs);
+
+    const analytics = await service.getStudyAnalytics(userId, {
+      referenceDate: ref,
+    });
+
+    expect(analytics.todayProgress.reviewedToday).toBe(0);
+    expect(analytics.todayProgress.studiedInFocusWindowToday).toBe(false);
+    expect(analytics.focusWindow.isCurrentlyInFocusWindow).toBe(true);
+    expect(analytics.consistency.baseMultiplier).toBe(1.5);
+    expect(analytics.consistency.focusWindowBonus).toBe(0.25);
+    expect(analytics.consistency.totalMultiplier).toBe(1.75);
   });
 });

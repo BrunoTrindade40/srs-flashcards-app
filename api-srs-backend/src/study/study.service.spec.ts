@@ -2,6 +2,10 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { CardState, Flashcard as PrismaFlashcard } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
+  ANONYMIZED_CONTENT_MARKERS,
+  ENROLLMENT_STATUS,
+} from '../common/constants/domain.constants';
+import {
   DailyStudyEvaluation,
   DailyStudyPolicyService,
 } from '../common/services/daily-study-policy.service';
@@ -727,6 +731,24 @@ describe('StudyService — Telemetria Defensiva, Fadiga (RN08), Multiplicador (R
 
     expect(mockPrisma.flashcard.findFirst).not.toHaveBeenCalled();
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('deve validar em validateFlashcardAccess apenas cartão publicado, não anonimizado, em baralho ativo e matrícula ACTIVE', async () => {
+    await service.submitReview(userId, flashcardId, 3, 2000);
+
+    expect(mockPrisma.flashcard.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: flashcardId,
+        isPublished: true,
+        frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
+        deck: {
+          isArchived: false,
+          enrollments: {
+            some: { userId, status: ENROLLMENT_STATUS.ACTIVE },
+          },
+        },
+      },
+    });
   });
 
   it('deve aplicar multiplicador RN11 + bônus Janela de Foco RN12 (1.75x) ao XP dentro da meta saudável', async () => {

@@ -6,7 +6,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  ANONYMIZED_PAYLOAD,
+  ANONYMIZED_CONTENT_MARKERS,
   ENROLLMENT_STATUS,
 } from '../common/constants/domain.constants';
 import {
@@ -53,7 +53,9 @@ export class DeckService {
         _count: {
           select: {
             flashcards: {
-              where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
+              where: {
+                frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
+              },
             },
           },
         },
@@ -95,7 +97,7 @@ export class DeckService {
       },
       include: {
         flashcards: {
-          where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
+          where: { frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] } },
           orderBy: { createdAt: 'desc' },
           // RNF04 (Opção A): limite defensivo alinhado a FlashcardService.getFlashcardsByDeck
           take: 1000,
@@ -103,7 +105,9 @@ export class DeckService {
         _count: {
           select: {
             flashcards: {
-              where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
+              where: {
+                frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
+              },
             },
           },
         },
@@ -141,7 +145,9 @@ export class DeckService {
         _count: {
           select: {
             flashcards: {
-              where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
+              where: {
+                frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
+              },
             },
           },
         },
@@ -177,7 +183,9 @@ export class DeckService {
         _count: {
           select: {
             flashcards: {
-              where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
+              where: {
+                frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
+              },
             },
           },
         },
@@ -213,7 +221,9 @@ export class DeckService {
         _count: {
           select: {
             flashcards: {
-              where: { frontContent: { not: ANONYMIZED_PAYLOAD } },
+              where: {
+                frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
+              },
             },
           },
         },
@@ -248,7 +258,10 @@ export class DeckService {
 
   async countFlashcards(deckId: string): Promise<number> {
     return this.prisma.flashcard.count({
-      where: { deckId, frontContent: { not: ANONYMIZED_PAYLOAD } },
+      where: {
+        deckId,
+        frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
+      },
     });
   }
 
@@ -305,7 +318,7 @@ export class DeckService {
         by: ['deckId'],
         where: {
           deckId: { in: deckIds },
-          frontContent: { not: ANONYMIZED_PAYLOAD },
+          frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
           isPublished: true,
           fsrsData: {
             some: {
@@ -324,7 +337,7 @@ export class DeckService {
             by: ['deckId'],
             where: {
               deckId: { in: deckIds },
-              frontContent: { not: ANONYMIZED_PAYLOAD },
+              frontContent: { notIn: [...ANONYMIZED_CONTENT_MARKERS] },
               isPublished: true,
               fsrsData: { none: { userId } },
             },

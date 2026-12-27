@@ -11,13 +11,14 @@ test.describe("Sessão de Estudo FSRS-6 no Navegador (RF04 / RF05 / RF10 / RN03 
     await page.getByRole("button", { name: "Iniciar Estudo (2)" }).click();
     await page.waitForURL("**/study/**");
 
-    // UI02: StudyHeader branco estático e contagem inicial
-    const studyHeaderBg = await page
-      .locator("header")
-      .first()
-      .evaluate((el) => window.getComputedStyle(el).backgroundColor);
-    expect(studyHeaderBg).toBe("rgb(255, 255, 255)");
+    // Aguarda o chunk lazy + useSuspenseQuery montarem a rota antes de inspecionar o StudyHeader
     await expect(page.getByText(/Restam\s+2/i)).toBeVisible();
+
+    // UI02: StudyHeader branco estático e contagem inicial
+    await expect(page.locator("header").first()).toHaveCSS(
+      "background-color",
+      "rgb(255, 255, 255)",
+    );
 
     // UI01: zero CSS Grid dentro do modo imersivo de estudo
     const studyGridCount = await page.evaluate(() => {
@@ -67,8 +68,10 @@ test.describe("Sessão de Estudo FSRS-6 no Navegador (RF04 / RF05 / RF10 / RN03 
       page.getByRole("heading", { name: "Você está em dia!" }),
     ).toBeVisible();
 
-    // RF05: garante registro das 3 revisões com latência grampeada entre 0 e 60000 ms
-    expect(state.submittedReviews.length).toBeGreaterThanOrEqual(3);
+    // RF05: aguarda a conclusão das mutations pós-Optimistic UI e valida latência grampeada (0..60000 ms)
+    await expect
+      .poll(() => state.submittedReviews.length)
+      .toBeGreaterThanOrEqual(3);
     for (const review of state.submittedReviews) {
       expect(review.reviewDurationMs).toBeGreaterThanOrEqual(0);
       expect(review.reviewDurationMs).toBeLessThanOrEqual(60000);

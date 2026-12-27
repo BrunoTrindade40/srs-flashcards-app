@@ -603,9 +603,7 @@ export async function setupMockBackend(
           : 0;
       const baseMultiplier = 1.5;
       const focusWindowBonus =
-        !isOverDailyGoal && state.analytics.studiedInFocusWindowToday
-          ? 0.25
-          : 0;
+        !isOverDailyGoal && state.analytics.isCurrentlyInFocusWindow ? 0.25 : 0;
       const totalMultiplier = isOverDailyGoal
         ? 1.0
         : Number((baseMultiplier + focusWindowBonus).toFixed(2));

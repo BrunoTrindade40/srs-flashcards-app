@@ -60,6 +60,11 @@ export const USER_SETTINGS_LIMITS = {
 // SSOT de conformidade LGPD (RF15 / RNF08 / Base Canônica §41)
 // O TLD ".invalid" é reservado pela RFC 2606, garantindo que o e-mail sintético nunca exista.
 export const LGPD_ANONYMIZED_CONTENT = '[Conteúdo anonimizado — LGPD]' as const;
+// Lista canônica de marcadores de anonimização aceita por todos os filtros de leitura (retrocompatível)
+export const ANONYMIZED_CONTENT_MARKERS = [
+  ANONYMIZED_PAYLOAD,
+  LGPD_ANONYMIZED_CONTENT,
+] as const;
 export const LGPD_ANONYMIZED_EMAIL_DOMAIN = 'invalid' as const;
 export const LGPD_TRANSACTION_TIMEOUT_MS = 15000 as const;
 
@@ -112,6 +117,9 @@ export const ANALYTICS_LIMITS = {
   FOCUS_WINDOW_MIN_BAND_REVIEWS: 5,
   // No FSRS-6, apenas Rating 1 (Again) representa lapso de esquecimento; ratings 2..4 são retenção positiva.
   RETENTION_PASS_MIN_RATING: 2,
+  // Cache curto em memória para o hot path de `submitReview` (RNF04), evitando varredura de 30 dias a cada avaliação.
+  FOCUS_WINDOW_CACHE_TTL_MS: 5 * 60 * 1000,
+  FOCUS_WINDOW_CACHE_MAX_ENTRIES: 500,
 } as const;
 
 // SSOT do Multiplicador de Consistência e Bônus da Janela de Foco (RN11 / RN12 — Opção 3A).
